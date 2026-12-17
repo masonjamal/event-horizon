@@ -14,7 +14,7 @@ b { font-weight: 650; }
 #top { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px 6px; }
 .brand b { letter-spacing: .18em; font-size: 14px; color: var(--accent); }
 .brand span { margin-left: 8px; font-size: 12px; }
-#scene { width: 100%; height: 150px; display: block; border-radius: 14px; background: #04030a; border: 1px solid var(--line); }
+#scene { width: 100%; height: 160px; display: block; border-radius: 14px; background: #04030a; border: 1px solid var(--line); }
 
 #res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; position: sticky; top: 0; z-index: 5; padding: 6px 0; background: linear-gradient(var(--bg) 80%, transparent); }
 .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; min-width: 0; }
@@ -85,4 +85,12 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 #toast { position: fixed; left: 50%; bottom: calc(76px + var(--safe-b)); transform: translateX(-50%); background: #26203d; border: 1px solid var(--accent2); color: var(--text);
   padding: 10px 14px; border-radius: 12px; z-index: 40; max-width: 90vw; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
 #toast.show { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+#evbar:empty { display: none; }
+#evbar { margin: 0 0 8px; }
+.evbtn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; color: var(--text); min-height: 48px; cursor: pointer;
+  background: linear-gradient(90deg, #2a1c0a, var(--panel)); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; }
+.evbtn span { font-size: 18px; } .evbtn b { flex: 1; min-width: 0; } .evbtn small { color: var(--muted); font-size: 12px; } .evbtn i { font-style: normal; color: var(--accent); font-size: 12px; }
+.btn.choice { text-align: left; } .btn.choice b { font-weight: 650; }
+@media (prefers-reduced-motion: no-preference) { .evbtn { animation: evglow 2.4s ease-in-out 5; } }
+@keyframes evglow { 50% { box-shadow: 0 0 14px rgba(255, 157, 61, .5); } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .btn:active:not(:disabled), .scoop:active { transform: none; } }

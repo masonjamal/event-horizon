@@ -5,6 +5,7 @@
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
+  var evOpen = false, evArm = 0, lastPend = '', scene = null;
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -72,6 +73,12 @@
         E.canPay(S, E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel())));
       case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.RESCUE[p[2]].cost);
       case 'dec': return S.res.research >= E.decodeCost(S);
+      case 'xp': return E.xpCanStart(S, p[1]).ok;
+      case 'ev':      // choice buttons wake up a moment after the event opens, so a fast scoop tap can not land on one
+        if (Date.now() < evArm) return false;
+        var cs = E.eventChoices(S);
+        for (var q = 0; q < cs.length; q++) if (cs[q].id === p[1]) return cs[q].can;
+        return false;
     }
     return true;
   }
@@ -106,6 +113,8 @@
         var unknown = E.riskUnknown(S, sel.dest);
         var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel()));
         return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel()))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
+      case 'xpt': var xa = E.xpRunning(S, p[1]); return xa ? fmtTime(xa.end - S.clock) + ' left' : '';
+      case 'evleft': return S.ev.pending ? fmtTime(S.ev.pending.exp - S.clock) + ' left' : '';
       case 'catch': return '';
     }
     return '';
@@ -117,6 +126,7 @@
       case 'fat': return S.crew[p[1]].fatigue / 100;
       case 'exp': for (i = 0; i < S.expeds.length; i++) { var e = S.expeds[i]; if (e.id == p[1]) return (S.clock - e.start) / (e.end - e.start); } return 0;
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
+      case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
     }
     return 0;
   }
@@ -170,7 +180,29 @@
     var done = E.UPGRADE_IDS.filter(function (id) { return S.upg[id]; });
     if (done.length) h += '<div class="muted small" style="margin:4px 2px">Researched: ' + done.map(function (id) { return E.UPGRADES[id].name; }).join(', ') + '</div>';
     if (S.relics.length) h += '<div class="muted small" style="margin:6px 2px">Relics: ' + S.relics.map(function (id) { var r = E.RELICS.filter(function (x) { return x.id === id; })[0]; return r.name + ' (' + r.fx + ')'; }).join('; ') + '</div>';
+    h += pExperiments();
     h += '<button class="btn alt" data-act="cats">\ud83d\udc08\u200d\u2b1b Nami &amp; Jinx</button>';
+    return h;
+  }
+
+  function pExperiments() {
+    if (!S.flags.xpIntro && !S.xp.active.length && !Object.keys(S.xp.done).length) return '';
+    var h = '<h2>Faculty experiments</h2>', any = false;
+    S.xp.active.forEach(function (a) {
+      var x = E.XP[a.id]; any = true;
+      h += '<div class="card"><div class="row"><div><b>' + x.name + '</b><div class="muted small">Running. It keeps going while the app is closed.</div></div><div class="right small muted" data-bind="xpt:' + a.id + '"></div></div>' +
+        '<div class="bar"><i data-bar="xp:' + a.id + '"></i></div><div class="muted small" style="margin-top:6px">Unlocks: ' + E.UPGRADES[x.unlock].name + '</div></div>';
+    });
+    E.XP_IDS.filter(function (id) { return E.xpVisible(S, id); }).forEach(function (id) {
+      var x = E.XP[id]; any = true;
+      h += '<div class="card"><b>' + x.name + '</b><div class="muted small">' + x.blurb + '</div>' +
+        '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.xpDuration(S, id)) + ' \u00b7 unlocks <b>' + E.UPGRADES[x.unlock].name + '</b></div>' +
+        '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costStr(x.cost) + '</button></div>';
+    });
+    var done = E.XP_IDS.filter(function (id) { return S.xp.done[id]; });
+    if (!any && !done.length) h += '<div class="card muted small">Nothing to test yet.</div>';
+    if (S.xp.active.length >= E.xpCap(S)) h += '<div class="muted small" style="margin:4px 2px">The Faculty can run ' + E.xpCap(S) + ' experiment' + (E.xpCap(S) > 1 ? 's' : '') + ' at a time' + (E.xpCap(S) < 2 ? ' (10 labs make room for a second)' : '') + '.</div>';
+    if (done.length) h += '<div class="muted small" style="margin:4px 2px">Finished: ' + done.map(function (id) { return E.XP[id].name; }).join(', ') + '</div>';
     return h;
   }
 
@@ -276,7 +308,7 @@
 
   function pMore() {
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
-      '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
+      '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
     h += '<button class="btn" data-act="savenow">Save now</button>';
     h += '<button class="btn alt" data-act="export">Export save (copy to keep a backup)</button>';
     if (exportText) h += '<textarea id="exp" readonly>' + esc(exportText) + '</textarea><button class="btn alt" data-act="copy">Copy to clipboard</button>';
@@ -292,6 +324,13 @@
       var r = awayReport;
       m = { title: 'Welcome back', body: 'You were away ' + fmtTime(r.elapsed) + (r.capped ? ' (progress is capped at ' + fmtTime(E.OFFLINE_CAP) + ')' : '') + '.\n\nWhile you were gone: +' + fmt(r.energy) + ' energy, +' + fmt(r.research) + ' research, +' + fmt(r.supplies) + ' supplies' + (r.exotic > 0 ? ', +' + fmt(r.exotic) + ' exotic' : '') + '.' + (r.events > 0 ? '\n\n' + r.events + ' thing' + (r.events > 1 ? 's' : '') + ' happened. Next screens tell you.' : '') };
     } else if (S.queue.length) m = S.queue[0];
+    else if (evOpen && S.ev.pending) {
+      var d = E.EVENTS[S.ev.pending.id], cs = E.eventChoices(S);
+      return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(d.title) + '</h3><p>' + esc(d.body(S)) + '</p>' +
+        cs.map(function (q) {
+          return '<button class="btn choice" data-act="evpick" data-id="' + q.id + '" data-can="ev:' + q.id + '"><b>' + esc(q.label) + '</b><br><span class="small muted">' + esc(q.desc) + (q.why && !q.can ? ' \u00b7 ' + esc(q.why) : '') + '</span></button>';
+        }).join('') + '<button class="btn alt" data-act="evclose">Decide later</button></div></div>';
+    }
     if (!m) return '';
     return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(m.title) + '</h3><p>' + esc(m.body) + '</p><button class="btn go" data-act="ok" autofocus>OK</button></div></div>';
   }
@@ -302,7 +341,8 @@
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
-      E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt')].join('|');
+      E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
+      S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro].join('|');
   }
 
   function render() {
@@ -311,6 +351,8 @@
     var keepScroll = p.scrollTop;
     var html = tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'diary' ? pDiary() : pMore();
     p.innerHTML = html;
+    if (!S.ev.pending) evOpen = false;
+    $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
     $('modal-root').innerHTML = modalHtml();
     refresh();
     lastSig = sigNow();
@@ -335,6 +377,10 @@
       case 'rescue': r = E.startRescue(S, +id, sel.resc[id], el.getAttribute('data-m')); break;
       case 'decode': r = E.decode(S, +id, +el.getAttribute('data-i')); break;
       case 'cats': r = E.petCats(S); break;
+      case 'xpstart': r = E.startExperiment(S, id); break;
+      case 'evopen': evOpen = true; evArm = Date.now() + 900; break;
+      case 'evclose': evOpen = false; break;
+      case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
       case 'ok': if (awayReport) awayReport = null; else S.queue.shift(); break;
       case 'savenow': save(true); toast('Saved.'); break;
       case 'export': exportText = E.exportSave(S); break;
@@ -372,54 +418,11 @@
       var rep = E.catchUp(S, now);
       if (rep.elapsed >= 30) awayReport = rep;
     } else { E.advance(S, el); S.wall = now; }
+    var pend = S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '';
+    if (pend && pend !== lastPend) toast('Something is drifting in. Tap the banner.');
+    lastPend = pend;
     save(false);
     if (sigNow() !== lastSig) render(); else refresh();
-  }
-
-  // ---------- scene ----------
-  var cv, cx, W = 0, H = 0, ang = 0, lastDraw = 0, reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function resize() {
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var r = cv.getBoundingClientRect(); W = r.width; H = r.height;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  function drawScene(ts) {
-    requestAnimationFrame(drawScene);
-    if (document.hidden || ts - lastDraw < (reduce ? 1000 : 33)) return;
-    var dt = Math.min(0.1, (ts - lastDraw) / 1000); lastDraw = ts;
-    if (!reduce) ang += dt * 0.5 * Math.min(3, E.dilation(E.radius(S)));
-    var c = cx, w = W, h = H, mx = w / 2, my = h / 2;
-    c.clearRect(0, 0, w, h); c.fillStyle = '#04030a'; c.fillRect(0, 0, w, h);
-    var i;
-    for (i = 0; i < 40; i++) { c.fillStyle = 'rgba(255,255,255,' + (0.15 + (i % 5) * 0.06) + ')'; c.fillRect((i * 83.1) % w, (i * 41.9) % h, 1.2, 1.2); }
-    var hr = 16;
-    var g = c.createRadialGradient(mx, my, hr * 0.9, mx, my, hr * 4.2);
-    g.addColorStop(0, 'rgba(255,170,70,0.55)'); g.addColorStop(0.4, 'rgba(255,120,40,0.18)'); g.addColorStop(1, 'rgba(255,100,30,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(mx, my, hr * 4.2, 0, 6.2832); c.fill();
-    c.save(); c.translate(mx, my); c.scale(1, 0.28);
-    var dg = c.createRadialGradient(0, 0, hr, 0, 0, hr * 3.6);
-    dg.addColorStop(0, 'rgba(255,220,150,0.95)'); dg.addColorStop(0.35, 'rgba(255,140,50,0.7)'); dg.addColorStop(1, 'rgba(180,60,20,0)');
-    c.fillStyle = dg; c.beginPath(); c.arc(0, 0, hr * 3.6, 0, 6.2832); c.arc(0, 0, hr * 1.05, 0, 6.2832, true); c.fill('evenodd'); c.restore();
-    c.fillStyle = '#000'; c.beginPath(); c.arc(mx, my, hr, 0, 6.2832); c.fill();
-    c.strokeStyle = 'rgba(255,200,120,0.9)'; c.lineWidth = 1.5; c.beginPath(); c.arc(mx, my, hr + 1, 0, 6.2832); c.stroke();
-    // station orbit
-    var rr = E.radius(S), t = (rr - 1.7) / (30 - 1.7);
-    var ox = hr * 2 + t * (w * 0.5 - hr * 2 - 24), oy = ox * 0.28;
-    var sxp = mx + Math.cos(ang) * ox, syp = my + Math.sin(ang) * oy;
-    c.strokeStyle = 'rgba(139,123,255,0.25)'; c.lineWidth = 1; c.beginPath(); c.ellipse(mx, my, ox, oy, 0, 0, 6.2832); c.stroke();
-    var behind = Math.sin(ang) < 0;
-    c.fillStyle = behind ? '#8a82c8' : '#d8d2ff'; c.fillRect(sxp - 3, syp - 2, 6, 4);
-    c.fillStyle = S.breach ? '#ff5d6c' : '#5fd39a'; c.fillRect(sxp - 1, syp - 1, 2, 2);
-    // expeditions: a probe dot moving between station and hole
-    S.expeds.forEach(function (e) {
-      var p = Math.max(0, Math.min(1, (S.clock - e.start) / (e.end - e.start))), q = Math.sin(p * Math.PI);
-      c.fillStyle = '#ffd166'; c.beginPath(); c.arc(sxp + (mx - sxp) * q * 0.85, syp + (my - syp) * q * 0.85, 2.4, 0, 6.2832); c.fill();
-    });
-    // stranded: red pulses at the edge
-    S.strand.forEach(function (st, n) {
-      var pa = 0.5 + 0.5 * Math.sin(ts / 400 + n * 2);
-      c.fillStyle = 'rgba(255,93,108,' + (0.4 + pa * 0.6) + ')'; c.beginPath(); c.arc(mx + hr * 1.6 + n * 8, my - hr * 0.5, 2.5, 0, 6.2832); c.fill();
-    });
   }
 
   // ---------- boot ----------
@@ -429,14 +432,15 @@
     if (fresh) { S = E.newState(); S.created = Date.now(); S.wall = Date.now(); }
     $('ver').textContent = 'v' + E.GAME_VERSION;
     renderRes();
-    cv = $('scene'); cx = cv.getContext('2d'); resize(); window.addEventListener('resize', resize);
+    scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
+      onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station') render(); } });
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;
     render();
     save(true);
     setInterval(tick, 250);
-    requestAnimationFrame(drawScene);
+    scene.start();
     document.addEventListener('visibilitychange', function () { if (document.hidden) save(true); else tick(); });
     window.addEventListener('pagehide', function () { save(true); });
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
@@ -448,7 +452,7 @@
         });
       }).catch(function () {});
     }
-    window.__EH = { get S() { return S; }, E: E, get sel() { return sel; } };   // handy for debugging/tests
+    window.__EH = { get S() { return S; }, E: E, get sel() { return sel; }, get scene() { return scene; }, openEvent: function () { evOpen = true; evArm = Date.now() + 900; render(); } };   // handy for debugging/tests
   }
   boot();
 })();

@@ -1,4 +1,4 @@
-const E=require('/home/claude/eh/engine.js'); let fails=0;
+const E=require('../engine.js'); let fails=0;
 const ck=(n,c,x)=>{console.log((c?'PASS ':'FAIL ')+n+(x!==undefined?' '+x:''));if(!c)fails++;};
 const rng=()=>0.5;
 // determinism + offline == online

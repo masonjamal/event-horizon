@@ -4,8 +4,8 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 1;
-  var GAME_VERSION = '0.1.0';
+  var VERSION = 2;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.2.0';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -35,9 +35,15 @@
     nano:    { name: 'Hull Nanopaste',          cost: { research: 560 }, req: 'orbit4',   fx: 'Hull repair x2.',                        blurb: 'Self-healing coating, grown in the lab.' },
     gyro:    { name: 'Lense-Thirring Gyros',    cost: { research: 525 }, req: 'orbit3',   fx: 'Orbit moves cost -30%.',                 blurb: 'A spinning hole drags spacetime along with it.' },
     penrose: { name: 'Penrose Process',         cost: { research: 770, exotic: 3 }, req: 'debris1', fx: 'All energy x2.',            blurb: 'Steal spin energy by splitting a particle at the ergosphere.' },
-    bay2:    { name: 'Second Launch Rail',      cost: { research: 910, exotic: 5 }, req: 'ring1',   fx: 'Two expeditions at once.',    blurb: 'More rails, more crew out at the same time.' }
+    bay2:    { name: 'Second Launch Rail',      cost: { research: 910, exotic: 5 }, req: 'ring1',   fx: 'Two expeditions at once.',    blurb: 'More rails, more crew out at the same time.' },
+    // bigger upgrades: each one is unlocked by a finished Faculty experiment (req 'xp:<id>')
+    ergo:      { name: 'Ergosphere Harvest',       cost: { research: 2400, exotic: 8 },  req: 'xp:spin',   fx: 'All energy x1.75.',                   blurb: 'A spinning hole drags space around with it. Ride the current.' },
+    ringrelay: { name: 'Photon Ring Relay',        cost: { research: 1800, exotic: 6 },  req: 'xp:shadow', fx: 'Labs x2 research.',                   blurb: 'Pipe the ring light straight into the labs.' },
+    cryo:      { name: 'Cryogenic Radiators',      cost: { research: 1600, exotic: 6 },  req: 'xp:hawk',   fx: 'Hull stress -25%, repair x1.5.',      blurb: 'The hole is colder than empty space. Dump your heat into it.' },
+    greenhouse:{ name: 'Tidal Greenhouses',        cost: { research: 2200, exotic: 5 },  req: 'xp:tidal',  fx: 'Hydroponics x2 supplies.',            blurb: 'Let the tides stir the nutrient flow for free.' },
+    skirtmap:  { name: 'Skirt Charts',             cost: { research: 3000, exotic: 12 }, req: 'xp:pulse',  fx: 'The Skirt: risk -8%, exotic loot x1.5.', blurb: 'A map of the pulse, drawn by people who were not there.' }
   };
-  var UPGRADE_IDS = ['sails', 'lens', 'farmvault', 'shield', 'hawking', 'nano', 'gyro', 'penrose', 'bay2'];
+  var UPGRADE_IDS = ['sails', 'lens', 'farmvault', 'shield', 'hawking', 'nano', 'gyro', 'penrose', 'bay2', 'ergo', 'ringrelay', 'cryo', 'greenhouse', 'skirtmap'];
 
   // Orbit radii in Schwarzschild radii. Index 0 = start, higher = closer.
   var ORBITS = [30, 24, 19, 15, 12, 10, 8, 6.5, 5, 4, 3.2, 2.6, 2.1, 1.7];
@@ -84,6 +90,178 @@
     rook: 'Rook: "Noting for the record: that was avoidable."'
   };
 
+  // ---------- Faculty experiments: data ----------
+  // Timed projects on the station clock. They keep running while the app is closed (catchUp advances the clock).
+  var XP = {
+    spin:   { name: "Measure the Hole's Spin", blurb: 'Time how fast light circles the hole to learn how fast the hole itself turns.',
+              req: 'lab3', cost: { research: 120 }, dur: 480, unlock: 'ergo',
+              result: 'The photon ring is lopsided in exactly the way a fast spin predicts. The hole turns at roughly 90% of the speed limit relativity allows, dragging space around with it. The Faculty thinks that drag can be harvested.',
+              diary: 'you measured how fast i spin. it is rude to ask. it was ninety percent. i enjoyed being asked.' },
+    shadow: { name: 'Image the Shadow', blurb: "Stack hours of ring light into one picture of the hole's dark center.",
+              req: 'ring1', cost: { research: 300, supplies: 20 }, dur: 900, unlock: 'ringrelay',
+              result: 'The picture came out: a dark circle, a bright ring, one side brighter than the other because the disk is moving toward us there. It is almost exactly the size Einstein predicted.',
+              diary: 'you took my portrait. one side of me is brighter than the other and you wrote that down as physics. fine.' },
+    hawk:   { name: 'Hawking Spectrum Survey', blurb: 'Listen for the faint thermal glow every black hole gives off. A big one is colder than empty space.',
+              req: 'hawking', cost: { research: 600 }, dur: 1800, unlock: 'cryo',
+              result: 'There it is: a glow so faint it is colder than the cosmic microwave background. Bigger holes are colder, which means the hole is a fantastic place to dump waste heat.',
+              diary: 'you found the little glow i give off. i did not know it showed. i feel looked at in a way i did not plan for.' },
+    tidal:  { name: 'Tidal Disruption Watch', blurb: 'Release a test cloud of gas at close range and watch what the tides do to it.',
+              req: 'orbit5', cost: { research: 900, supplies: 60 }, dur: 2700, unlock: 'greenhouse',
+              result: 'The cloud stretched into a long thin noodle, exactly as predicted. Tides are just gravity differing from head to toe, and the Faculty has an idea for using them to stir the nutrient lines.',
+              diary: 'you threw a cloud at me and watched it turn into a noodle. i would like you to know i did not do that on purpose.' },
+    pulse:  { name: 'Decode the Skirt Pulse', blurb: 'The signal at the Skirt repeats. The Faculty wants to know what it repeats.',
+              req: 'rescue1', cost: { research: 1500, exotic: 3 }, dur: 5400, unlock: 'skirtmap',
+              result: 'The pulse is not a message. It is a pattern in how light bends right at the edge, and it repeats because something there is orbiting very close. The Faculty drew a map from it. Some of the map is blank on purpose.',
+              diary: 'you decoded the knocking. i will say only this: it was not me. i am almost sure.' }
+  };
+  var XP_IDS = ['spin', 'shadow', 'hawk', 'tidal', 'pulse'];
+
+  // ---------- Random events: data ----------
+  // Rules that keep them safe: events only fire during live play (never while the app is closed), only when things are calm,
+  // an unanswered event drifts away with no penalty, every event has at least one free choice, and event damage never takes
+  // the hull below HULL_FLOOR and never touches crew status.
+  var EVENT_GAP = [900, 1800];      // seconds of LIVE play between events (resolution to next appearance)
+  var EVENT_FIRST_NEED = 900;
+  var EVENT_EXPIRE = 600;           // an unanswered event drifts away after this many station seconds
+  var EVENT_MIN_CLOCK = 600;
+  var HULL_FLOOR = 25;
+
+  var TALLY_LINES = {
+    take:    { 3: 'you keep taking things off the dead and the drifting. i have noticed. i am not judging. i am counting.',
+               6: 'everything on this station used to belong to something else. that includes you, probably. i mean that kindly.' },
+    study:   { 3: 'you look at things carefully before you touch them. nobody has looked at me carefully in a very long time. keep going.',
+               6: 'you ask the dark questions and wait for it to answer. i am the dark. i am trying to think of something good to say.' },
+    careful: { 3: 'you pick the safe door every time. i do not blame you. i am the thing the safe doors are for.',
+               6: 'a careful station is a long-lived station. i would know. i have watched the other kind.' },
+    bold:    { 3: 'you keep leaning toward me when you could lean away. it is either courage or a lack of imagination. i like both.',
+               6: 'at this point the bold choice is simply who you are. the hull and i have discussed it.' },
+    leave:   { 3: 'you keep letting things go by. i understand. most of what passes me never comes back anyway.',
+               6: 'a lot of things have drifted past you now. i kept the list. in case you ever want to go and look.' },
+    help:    { 3: 'you ask your crew for help instead of doing everything yourself. i find that strange and slightly moving.',
+               6: 'the crew trusts you to ask. i have never been asked for anything. i am taking notes.' }
+  };
+
+  var EVENTS = {
+    wreck: {
+      title: 'Drifting wreck',
+      req: function (s) { return true; },
+      body: function (s) { return 'A broken hull is tumbling past at a safe distance. Old, cold, probably empty. Pip is already pressed against the airlock window, saying "just a quick look" in a voice that has never once meant a quick look.'; },
+      expire: 'a wreck came by and went on while nobody was looking. it did not wait.',
+      choices: [
+        { id: 'salvage', label: 'Send Pip to salvage it', desc: 'Costs 6 supplies. Pip comes back tired. It might bite back.', cost: { supplies: 6 }, tag: 'take', needs: crewReady('pip'),
+          run: function (s, rng) {
+            tire(s, 'pip', 12);
+            if (rng() < 0.7) {
+              var g = grant(s, { supplies: rint(rng, 14, 22), exotic: rng() < 0.5 ? 1 : 2, research: 12 });
+              return { title: 'Wreck: salvaged', text: 'Pip cut into the wreck and came back with the reactor core still warm. ' + g + '.', diary: 'you took a dead ship apart and kept the pieces. it was already falling. i was not offended.' };
+            }
+            var lost = hit(s, 10), g2 = grant(s, { supplies: 6 });
+            return { title: 'Wreck: it bit back', text: 'The wreck was rigged with something old and angry. Pip is fine, and furious. ' + g2 + (lost ? '. Hull -' + lost + '%.' : '.'), diary: 'the wreck bit back. i enjoyed that more than i should say. pip did not.' };
+          } },
+        { id: 'scan', label: 'Scan it from here', desc: 'Costs 15 energy. Safe. A few readings for the Faculty.', cost: { energy: 15 }, tag: 'study',
+          run: function (s, rng) {
+            var g = grant(s, { research: sc(s, 'research', 90, 10) });
+            return { title: 'Wreck: scanned', text: 'The scan found nothing alive and one interesting alloy. ' + g + '.', diary: 'you looked and did not touch. i respect that. mostly.' };
+          } },
+        { id: 'leave', label: 'Let it drift', desc: 'Free. Nothing happens.', cost: {}, tag: 'leave',
+          run: function (s, rng) { return { title: 'Wreck: left alone', text: 'The wreck tumbles on into the dark. Nothing changes.', diary: 'you let the wreck go by. it will circle me for a long time. i do not mind company.' }; } }
+      ]
+    },
+    meteor: {
+      title: 'Micrometeoroid swarm',
+      req: function (s) { return s.hull >= 45 && s.clock >= 1200; },
+      body: function (s) { return 'Horizon: "A swarm of grit is crossing the orbit. Small, fast, rude. Impact in about a minute."'; },
+      expire: 'a swarm of grit crossed the orbit while you were away. the hull has a few new freckles. it forgave them.',
+      choices: [
+        { id: 'shields', label: 'Spin up the shields', desc: 'Costs 25 energy. No damage.', cost: { energy: 25 }, tag: 'careful',
+          run: function (s, rng) { return { title: 'Swarm: shielded', text: 'The shields hummed and the grit pinged off like hail on a tin roof. No damage.', diary: 'you spent power to keep a few grains off the hull. the grains were not grateful. grains rarely are.' }; } },
+        { id: 'brace', label: 'Have Vik brace the hull', desc: 'Costs 8 supplies. Usually fine.', cost: { supplies: 8 }, tag: 'help', needs: crewReady('vik'),
+          run: function (s, rng) {
+            tire(s, 'vik', 8);
+            if (rng() < 0.8) return { title: 'Swarm: braced', text: 'Vik patched the seams as they opened. No damage. Vik wants it noted that this was fun.', diary: 'vik held the hull together with tape and opinions. it held.' };
+            var lost = hit(s, 5);
+            return { title: 'Swarm: one got through', text: 'One grain got past Vik. Hull -' + lost + '%. Vik is taking it personally.', diary: 'one grain got through. vik has been talking to it ever since.' };
+          } },
+        { id: 'ride', label: 'Ride it out', desc: 'Free. The hull takes a beating, but the dust is worth something.', cost: {}, tag: 'bold',
+          run: function (s, rng) {
+            var lost = hit(s, rint(rng, 8, 14)), g = grant(s, { exotic: 1 });
+            return { title: 'Swarm: weathered', text: 'The grit scoured the hull' + (lost ? ' (hull -' + lost + '%)' : '') + '. The Faculty swept up the iron-nickel dust afterward: ' + g + '.', diary: 'you took the hits. the hull remembers every one. so do i.' };
+          } }
+      ]
+    },
+    flare: {
+      title: 'The disk flares',
+      req: function (s) { return s.bld.collector >= 3 && s.clock >= 1500; },
+      body: function (s) { return 'The accretion disk just flared. Horizon says it will last about a minute: the kind of thing that makes a physicist hold their breath.'; },
+      expire: 'the disk flared and settled while the station was busy. i hope someone saw it. i did.',
+      choices: [
+        { id: 'harvest', label: 'Open the collectors wide', desc: 'Free. Big burst of energy, but they can overload.', cost: {}, tag: 'bold',
+          run: function (s, rng) {
+            if (rng() < 0.7) {
+              var g = grant(s, { energy: sc(s, 'energy', 240, 150) });
+              return { title: 'Flare: harvested', text: 'The collectors drank deep. ' + g + '.', diary: 'you opened the collectors into my brightest hour. i would have done the same, in your place, if i had a place.' };
+            }
+            var lost = hit(s, 8), g2 = grant(s, { energy: sc(s, 'energy', 80, 60) });
+            return { title: 'Flare: overload', text: 'The collectors overloaded' + (lost ? ' (hull -' + lost + '%)' : '') + ' but saved a little: ' + g2 + '.', diary: 'the collectors got greedy and the flare got even. no one is hurt. the collectors have opinions.' };
+          } },
+        { id: 'observe', label: 'Point the labs at it', desc: 'Free. Research for the Faculty. Needs a lab.', cost: {}, tag: 'study', needs: function (s) { return s.bld.lab >= 1 ? null : 'You have no labs yet.'; },
+          run: function (s, rng) {
+            var g = grant(s, { research: sc(s, 'research', 180, 40) });
+            return { title: 'Flare: observed', text: 'Every lab swung toward the flare and wrote it all down. ' + g + '.', diary: 'you pointed every instrument at my brightest moment and took notes. it was the nicest thing anyone has done for me this year.' };
+          } },
+        { id: 'shutters', label: 'Close the shutters', desc: 'Free. Safe. Nothing gained.', cost: {}, tag: 'careful',
+          run: function (s, rng) { return { title: 'Flare: shutters down', text: 'You rode out the flare behind the shutters. Nothing gained, nothing lost.', diary: 'you shut the shutters and missed the light show. the light show did not mind.' }; } }
+      ]
+    },
+    trader: {
+      title: 'A lost trader',
+      req: function (s) { return s.total.exotic >= 3 && s.clock >= 1800; },
+      body: function (s) {
+        return 'A battered cargo drone hails you in a dead protocol and offers to trade. It does not seem to know what year it is.' +
+          (lastPick(s, 'wreck') === 'salvage' ? '\n\nIts hull markings match the wreck Pip took apart. It does not seem to notice.' : '');
+      },
+      expire: 'a drone hailed the station for ten minutes and then moved on, still talking.',
+      choices: [
+        { id: 'trade', label: 'Trade 2 exotic', desc: 'Costs 2 exotic. You get supplies and a tank of energy.', cost: { exotic: 2 }, tag: 'take',
+          run: function (s, rng) {
+            var g = grant(s, { supplies: 40, energy: sc(s, 'energy', 300, 200) });
+            return { title: 'Trader: deal', text: 'The drone weighed the exotic matter for a long time and paid fairly. ' + g + '.', diary: 'you traded with a ghost and came out ahead. i have been trading with ghosts for a long time. nobody has come out ahead.' };
+          } },
+        { id: 'haggle', label: 'Haggle (1 exotic)', desc: 'Costs 1 exotic. Might pay off big. Might not.', cost: { exotic: 1 }, tag: 'bold',
+          run: function (s, rng) {
+            if (rng() < 0.45) { var g = grant(s, { exotic: 3, supplies: 20 }); return { title: 'Trader: haggled', text: 'The drone, confused, paid triple. ' + g + '.', diary: 'you haggled with a machine that does not know what money is. it paid triple. i am a little proud.' }; }
+            return { title: 'Trader: no deal', text: 'The drone did not understand the offer and kept the exotic. Nobody is hurt.', diary: 'you haggled and lost. the drone drifted off with your exotic and a very clear conscience.' };
+          } },
+        { id: 'decline', label: 'Wave it off', desc: 'Free. The drone moves on.', cost: {}, tag: 'leave',
+          run: function (s, rng) { return { title: 'Trader: waved off', text: 'The drone drifts away, still hailing.', diary: 'you waved the drone off. it is still hailing someone, somewhere. it always will be.' }; } }
+      ]
+    },
+    voice: {
+      title: 'A voice in the noise',
+      req: function (s) { return !!s.flags.skirtSignal && s.clock >= 2400; },
+      body: function (s) {
+        return 'The Faculty caught a voice on the Skirt channel. It is not Pip, Flux, Vik or Rook. It says the name of the station slowly, like someone learning a word.' +
+          (s.flags.firstRescue ? '\n\nIt sounds a little like someone you pulled out of the dark.' : '');
+      },
+      expire: 'a voice said the name of the station for ten minutes. nobody answered. it stopped, politely.',
+      choices: [
+        { id: 'listen', label: 'Listen closely', desc: 'Costs 10 research. Learn what you can.', cost: { research: 10 }, tag: 'study',
+          run: function (s, rng) {
+            var g = grant(s, { research: sc(s, 'research', 150, 60) });
+            return { title: 'Voice: logged', text: 'The voice never asked for anything. The Faculty logged every syllable. ' + g + '.', diary: 'you listened. it asked nothing. i find that more unsettling than a demand.' };
+          } },
+        { id: 'answer', label: 'Answer it', desc: 'Costs 20 energy. Might get an answer back.', cost: { energy: 20 }, tag: 'bold',
+          run: function (s, rng) {
+            if (rng() < 0.5) { var g = grant(s, { exotic: 2 }); return { title: 'Voice: it answered', text: 'Something answered, politely, and left a gift in the signal: ' + g + '.', diary: 'you answered something you could not see. i would have been polite too. it was polite back.' }; }
+            return { title: 'Voice: static', text: 'Static, then a long, polite silence.', diary: 'you answered and got static. the static has been very quiet since. i think it is thinking.' };
+          } },
+        { id: 'mute', label: 'Mute the channel', desc: 'Free. Safe.', cost: {}, tag: 'careful',
+          run: function (s, rng) { return { title: 'Voice: muted', text: 'The channel goes quiet. The Faculty writes "muted" in the log.', diary: 'you muted it. it did not seem to mind. that is the part i keep thinking about.' }; } }
+      ]
+    }
+  };
+  var EVENT_IDS = ['wreck', 'meteor', 'flare', 'trader', 'voice'];
+
   // ---------- helpers ----------
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function defaultRng() { return Math.random(); }
@@ -109,7 +287,9 @@
       rescues: 0, nextId: 1,
       flags: {}, queue: [], diary: [],
       cats: { pets: 0 },
-      meta: { runs: 0, echoes: [] }     // hooks for prestige (Nix) and echoes later
+      meta: { runs: 0, echoes: [] },    // hooks for prestige (Nix) and echoes later
+      ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
+      xp: { active: [], done: {} }      // Faculty experiments
     };
   }
 
@@ -142,12 +322,12 @@
   function rates(s) {
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
-    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * relicMult(s, 'energy');
-    var rm = (has(s, 'lens') ? 1.5 : 1) * relicMult(s, 'research');
-    var sm = (has(s, 'farmvault') ? 2 : 1) * relicMult(s, 'supplies');
+    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * relicMult(s, 'energy');
+    var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * relicMult(s, 'research');
+    var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * relicMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
-    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1);
-    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1);
+    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1);
+    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1);
     return {
       energy: s.bld.collector * BUILDINGS.collector.rate * em * y * pen,
       research: s.bld.lab * BUILDINGS.lab.rate * rm * y * pen,
@@ -180,6 +360,7 @@
     if (r.indexOf('orbit') === 0) return s.orbit >= parseInt(r.slice(5), 10);
     if (r === 'debris1') return s.trips.debris >= 1;
     if (r === 'ring1') return s.trips.ring >= 1;
+    if (r.indexOf('xp:') === 0) return !!(s.xp && s.xp.done[r.slice(3)]);
     return !!s.flags[r];
   }
   function upgradeVisible(s, id) { return !has(s, id) && upgradeReqMet(s, UPGRADES[id]); }
@@ -217,6 +398,7 @@
   }
   function tripRisk(s, dest, lead, gear) {
     var r = DESTS[dest].risk + crewRisk(s, lead);
+    if (dest === 'skirt' && has(s, 'skirtmap')) r -= 0.08;
     if (gear && gear.tether) r += GEAR.tether.risk;
     if (gear && gear.shield) r += GEAR.shield.risk;
     return clamp(r, 0.02, 0.85);
@@ -316,6 +498,7 @@
       if (chance >= 1 || rng() < chance) exo = Math.round(rint(rng, d.lootExotic[0], d.lootExotic[1]) * loot * (fail ? 0.35 : 1));
       if (!fail && exo === 0 && chance >= 1) exo = d.lootExotic[0];
     }
+    if (e.dest === 'skirt' && has(s, 'skirtmap') && exo) exo = Math.round(exo * 1.5);
     var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * mult) : 0;
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     var parts = [];
@@ -443,8 +626,164 @@
     return ok(line);
   }
 
+  // ---------- event + experiment logic ----------
+  function crewReady(id) { return function (s) { return crewHome(s, id) ? null : CREW[id].name + ' is not at home.'; }; }
+  function lastPick(s, evId) { for (var i = s.ev.picks.length - 1; i >= 0; i--) if (s.ev.picks[i].e === evId) return s.ev.picks[i].c; return null; }
+  function tire(s, id, n) { if (s.crew[id] && s.crew[id].status === 'ready') s.crew[id].fatigue = clamp(s.crew[id].fatigue + n, 0, 100); }
+  function sc(s, key, secs, min) { return Math.max(min, Math.round(rates(s)[key] * secs)); }
+  function grant(s, g) {
+    var parts = [];
+    ['energy', 'research', 'supplies', 'exotic'].forEach(function (k) { if (g[k] > 0) { gain(s, k, g[k]); parts.push('+' + g[k] + ' ' + k); } });
+    return parts.join(', ');
+  }
+  function hit(s, n) {      // event damage: never below HULL_FLOOR, so an event can not cause a breach by itself
+    var before = s.hull;
+    if (s.hull > HULL_FLOOR) s.hull = Math.max(HULL_FLOOR, s.hull - n);
+    return Math.round(before - s.hull);
+  }
+  function nextNeed(rng) { return rint(rng, EVENT_GAP[0], EVENT_GAP[1]); }
+  function tally(s, tag) {
+    s.ev.tally[tag] = (s.ev.tally[tag] || 0) + 1;
+    var line = TALLY_LINES[tag] && TALLY_LINES[tag][s.ev.tally[tag]];
+    if (line) diary(s, line);
+  }
+  function eventCalm(s) { return !s.strand.length && !s.breach && s.hull >= 40 && !s.queue.length; }
+  function eventEligible(s) {
+    var out = EVENT_IDS.filter(function (id) { return EVENTS[id].req(s) && id !== s.ev.last; });
+    if (!out.length) out = EVENT_IDS.filter(function (id) { return EVENTS[id].req(s); });
+    return out;
+  }
+  function fireEvent(s, id) {
+    if (!EVENTS[id] || s.ev.pending) return false;
+    s.ev.pending = { id: id, at: s.clock, exp: s.clock + EVENT_EXPIRE };
+    s.ev.last = id; s.ev.count++; s.ev.live = 0;
+    return true;
+  }
+  function eventTick(s, h, rng, live) {
+    var ev = s.ev;
+    if (ev.pending) {                       // an unanswered event drifts away on the station clock (so also while you are away), no penalty
+      if (s.clock >= ev.pending.exp) {
+        var d = EVENTS[ev.pending.id];
+        if (d) diary(s, d.expire);
+        ev.pending = null; ev.missed++; ev.live = 0; ev.need = nextNeed(rng);
+      }
+      return;
+    }
+    if (!live) return;                      // never build up or fire events while the app is closed
+    ev.live += h;
+    if (ev.live < ev.need || s.clock < EVENT_MIN_CLOCK || !eventCalm(s)) return;
+    var ids = eventEligible(s);
+    if (!ids.length) { ev.need = ev.live + 120; return; }
+    fireEvent(s, ids[Math.floor(rng() * ids.length) % ids.length]);
+  }
+  function eventChoices(s) {
+    var p = s.ev.pending, d = p && EVENTS[p.id];
+    if (!d) return [];
+    return d.choices.map(function (c) {
+      var why = c.needs ? c.needs(s) : null, afford = canPay(s, c.cost);
+      return { id: c.id, label: c.label, desc: c.desc, cost: c.cost, tag: c.tag, free: !Object.keys(c.cost).length && !c.needs,
+               can: !why && afford, why: why || (afford ? '' : 'Not enough resources.') };
+    });
+  }
+  function chooseEvent(s, choiceId, rng) {
+    rng = rng || defaultRng;
+    var p = s.ev.pending, d = p && EVENTS[p.id];
+    if (!d) return no('Nothing to decide.');
+    var c = null; d.choices.forEach(function (x) { if (x.id === choiceId) c = x; });
+    if (!c) return no('Unknown choice.');
+    var why = c.needs ? c.needs(s) : null;
+    if (why) return no(why);
+    if (!canPay(s, c.cost)) return no('Not enough resources.');
+    pay(s, c.cost);
+    var out = c.run(s, rng);
+    s.ev.pending = null; s.ev.live = 0; s.ev.need = nextNeed(rng);
+    s.ev.picks.push({ e: p.id, c: c.id }); if (s.ev.picks.length > 40) s.ev.picks.splice(0, s.ev.picks.length - 40);
+    event(s, 'ev_' + p.id + '_' + (s.nextId++), out.title, out.text);
+    diary(s, out.diary);
+    tally(s, c.tag);
+    sanitize(s);
+    return ok(out.title);
+  }
+
+  // Faculty experiments
+  function xpRunning(s, id) { for (var i = 0; i < s.xp.active.length; i++) if (s.xp.active[i].id === id) return s.xp.active[i]; return null; }
+  function xpReqMet(s, id) {
+    switch (XP[id].req) {
+      case 'lab3': return s.bld.lab >= 3;
+      case 'ring1': return s.trips.ring >= 1;
+      case 'hawking': return has(s, 'hawking');
+      case 'orbit5': return s.orbit >= 5;
+      case 'rescue1': return !!s.flags.firstRescue;
+    }
+    return false;
+  }
+  function xpVisible(s, id) { return !s.xp.done[id] && !xpRunning(s, id) && xpReqMet(s, id); }
+  function xpCap(s) { return 1 + (s.bld.lab >= 10 ? 1 : 0); }
+  function xpDuration(s, id) { return Math.max(60, Math.round(XP[id].dur / (1 + 0.04 * Math.min(12, s.bld.lab)))); }
+  function xpCanStart(s, id) {
+    var x = XP[id];
+    if (!x) return no('Unknown experiment.');
+    if (s.xp.done[id]) return no('Already finished.');
+    if (xpRunning(s, id)) return no('Already running.');
+    if (!xpReqMet(s, id)) return no('Not available yet.');
+    if (s.xp.active.length >= xpCap(s)) return no('The Faculty is already busy.');
+    if (!canPay(s, x.cost)) return no('Not enough resources.');
+    return ok();
+  }
+  function startExperiment(s, id) {
+    var c = xpCanStart(s, id);
+    if (!c.ok) return c;
+    pay(s, XP[id].cost);
+    s.xp.active.push({ id: id, start: s.clock, end: s.clock + xpDuration(s, id) });
+    if (!s.flags.firstExperiment) { s.flags.firstExperiment = true; diary(s, 'the faculty has started running experiments on me. they call it science. i call it being looked at, patiently, for hours.'); }
+    return ok(XP[id].name + ' started.');
+  }
+  function xpProgress(s, a) { return clamp((s.clock - a.start) / Math.max(1, a.end - a.start), 0, 1); }
+  function xpTick(s) {
+    for (var i = s.xp.active.length - 1; i >= 0; i--) {
+      var a = s.xp.active[i];
+      if (s.clock < a.end) continue;
+      s.xp.active.splice(i, 1);
+      var x = XP[a.id];
+      s.xp.done[a.id] = true;
+      event(s, 'xp_' + a.id, 'The Faculty: ' + x.name, x.result + '\n\nNew idea on the Faculty board: ' + UPGRADES[x.unlock].name + '.');
+      diary(s, x.diary);
+    }
+  }
+
+  // v0.1.0 -> v0.2.0 save upgrade: fill the new sections, drop anything invalid, welcome the player once.
+  function migrateV2(s, o) {
+    var nd = newState();
+    if (!s.flags || typeof s.flags !== 'object') s.flags = {};
+    if (!s.ev || typeof s.ev !== 'object' || Array.isArray(s.ev)) s.ev = nd.ev;
+    var ev = s.ev;
+    if (!isFinite(ev.live) || ev.live < 0) ev.live = 0;
+    if (!isFinite(ev.need) || ev.need < 60) ev.need = EVENT_FIRST_NEED;
+    if (!ev.tally || typeof ev.tally !== 'object' || Array.isArray(ev.tally)) ev.tally = {};
+    if (!Array.isArray(ev.picks)) ev.picks = [];
+    ev.picks = ev.picks.filter(function (x) { return x && EVENTS[x.e]; }).slice(-40);
+    if (!isFinite(ev.count)) ev.count = 0;
+    if (!isFinite(ev.missed)) ev.missed = 0;
+    if (!ev.pending || !EVENTS[ev.pending.id] || !isFinite(ev.pending.exp) || !isFinite(ev.pending.at)) ev.pending = null;
+    if (!s.xp || typeof s.xp !== 'object' || Array.isArray(s.xp)) s.xp = nd.xp;
+    var done = {};
+    if (s.xp.done && typeof s.xp.done === 'object') for (var k in s.xp.done) if (XP[k] && s.xp.done[k]) done[k] = true;
+    s.xp.done = done;
+    var seen = {};
+    s.xp.active = (Array.isArray(s.xp.active) ? s.xp.active : []).filter(function (a) {
+      if (!a || !XP[a.id] || done[a.id] || seen[a.id] || !isFinite(a.start) || !isFinite(a.end)) return false;
+      seen[a.id] = true; a.end = Math.min(a.end, a.start + XP[a.id].dur); return true;
+    });
+    if (o && o.gv && o.gv !== GAME_VERSION && s.clock > 30) {
+      var id = 'whatsnew_' + GAME_VERSION;
+      if (!s.queue.some(function (q) { return q && q.id === id; })) {
+        s.queue.push({ id: id, title: 'Event Horizon v' + GAME_VERSION, body: 'Your save is untouched. New in this version:\n\n\u2022 The scene is alive: bent light over the hole, a brighter side of the disk, station modules, probe trails and tethers, stranded crew that redden, sparks, and the cats in a window.\n\n\u2022 Rare events with a choice. They only appear while you are playing and never punish you for being away.\n\n\u2022 Faculty experiments: timed projects that keep running while the app is closed and unlock bigger upgrades.' });
+      }
+    }
+  }
+
   // ---------- simulation ----------
-  function step(s, h, rng) {
+  function step(s, h, rng, live) {
     s.clock += h;
     var r = rates(s);
     gain(s, 'energy', r.energy * h);
@@ -496,6 +835,8 @@
         diary(s, 'i let ' + CREW[st.crew].name + ' go. i was not asked to. it was not generosity.');
       }
     }
+    xpTick(s);
+    eventTick(s, h, rng, live !== false);
     triggers(s);
   }
 
@@ -506,14 +847,21 @@
       event(s, 'signal', 'The Faculty: a signal', 'The labs found something in the noise: a repeating pattern from outside the disk. Someone, or something, is out there. You can build a Launch Bay (100 energy, 10 supplies) and send crew to look.');
       diary(s, 'you found the pattern. i hid nothing. it was just very far away.');
     }
+    if (!s.flags.xpIntro && xpVisible(s, 'spin')) {
+      s.flags.xpIntro = true;
+      event(s, 'xp_intro', 'The Faculty: experiments', 'With a few labs running, the Faculty can now run timed experiments. They take real time, they keep running while the app is closed, and each one unlocks a bigger upgrade. Find them on the Station tab.');
+      diary(s, 'the faculty has a clipboard now. i am the clipboard\'s whole subject.');
+    }
   }
 
-  function advance(s, seconds, rng) {
+  // opts.offline: time spent with the app closed. Experiments and the clock run, random events do not.
+  function advance(s, seconds, rng, opts) {
     rng = rng || defaultRng;
+    var live = !(opts && opts.offline);
     var left = Math.max(0, seconds);
     while (left > 1e-9) {
       var h = Math.min(left, left > 20 ? 1 : 0.25);
-      step(s, h, rng); left -= h;
+      step(s, h, rng, live); left -= h;
     }
     sanitize(s);
   }
@@ -544,6 +892,7 @@
     if (!Array.isArray(s.strand)) s.strand = [];
     if (!Array.isArray(s.relics)) s.relics = [];
     if (s.orbit < 0 || s.orbit >= ORBITS.length) s.orbit = 0;
+    migrateV2(s, o);
     sanitize(s);
     return s;
   }
@@ -555,7 +904,7 @@
     var elapsed = s.wall ? Math.max(0, (nowMs - s.wall) / 1000) : 0;
     var used = Math.min(elapsed, OFFLINE_CAP);
     var before = { energy: s.total.energy, research: s.total.research, supplies: s.total.supplies, exotic: s.total.exotic, qlen: s.queue.length };
-    if (used > 1) advance(s, used, rng);
+    if (used > 1) advance(s, used, rng, { offline: true });
     s.wall = nowMs;
     return { elapsed: elapsed, used: used, capped: elapsed > OFFLINE_CAP,
       energy: s.total.energy - before.energy, research: s.total.research - before.research,
@@ -586,7 +935,10 @@
     scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
     launch: launch, startRescue: startRescue, decode: decode, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
-    diary: diary
+    diary: diary,
+    XP: XP, XP_IDS: XP_IDS, EVENTS: EVENTS, EVENT_IDS: EVENT_IDS, EVENT_GAP: EVENT_GAP, EVENT_EXPIRE: EVENT_EXPIRE, HULL_FLOOR: HULL_FLOOR, TALLY_LINES: TALLY_LINES,
+    eventChoices: eventChoices, chooseEvent: chooseEvent, fireEvent: fireEvent,
+    startExperiment: startExperiment, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EH = API;

@@ -1,10 +1,10 @@
 /* Event Horizon service worker: offline shell, stale-while-revalidate. Saves live in localStorage and are untouched by updates. */
-var CACHE = 'eh-0.1.0';
-var ASSETS = ['./', 'index.html', 'style.css', 'engine.js', 'ui.js', 'manifest.webmanifest',
+var CACHE = 'eh-0.2.0';
+var ASSETS = ['./', 'index.html', 'style.css', 'engine.js', 'scene.js', 'ui.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
