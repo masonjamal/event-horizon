@@ -32,7 +32,9 @@
     var cx = cv.getContext('2d'), E = api.E;
     var W = 0, H = 0, dpr = 1, bg = null, bgKey = '';
     var mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var lite = false;                                   // v0.3.1 setting: calm, battery-friendly scene (same as reduced motion)
     var reduce = !!(mq && mq.matches);
+    function calm() { reduce = !!(mq && mq.matches) || lite; if (reduce) { sparks.length = 0; trails = {}; pops.length = 0; } }
     var timer = 0, running = false, lastTs = 0, lastTouch = performance.now(), slow = false, avg = 0;
     var ang = 0.9, hot = 0;
     var stats = { frames: 0, ms: 0, maxMs: 0, interval: 0 };
@@ -352,7 +354,7 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden && running) { lastTs = 0; touch(); draw(performance.now()); schedule(); } });
     ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, touch, { passive: true }); });
     if (mq) {
-      var onMq = function () { reduce = mq.matches; if (reduce) { sparks.length = 0; trails = {}; pops.length = 0; } draw(performance.now()); schedule(); };
+      var onMq = function () { calm(); draw(performance.now()); schedule(); };
       if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
     }
     if (root.ResizeObserver) new ResizeObserver(function () { if (running) resize(); }).observe(cv); else root.addEventListener('resize', function () { if (running) resize(); });
@@ -361,7 +363,9 @@
       if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) api.onCat();
     });
 
-    return { start: start, resize: resize, redraw: function () { draw(performance.now()); },
+    function setLite(v) { lite = !!v; calm(); draw(performance.now()); schedule(); }
+
+    return { start: start, resize: resize, setLite: setLite, redraw: function () { draw(performance.now()); },
              get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }
 

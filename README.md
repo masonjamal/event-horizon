@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.0)
+## What's in it (v0.3.1)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -19,6 +19,7 @@ Saves live in the browser on that device (upgrading never touches them). **More 
 - Random events with a choice (drifting wreck, micrometeoroid swarm, disk flare, lost trader, a voice on the Skirt channel). Rare, only while you are playing, never a soft-lock. The hole's diary reacts to what you pick
 - Faculty experiments: timed projects (measure the hole's spin, image the shadow, ...) that keep running while the app is closed and unlock bigger upgrades
 - **Deep tab (v0.3.0, the long game).** Ring Observatory: endless ring tiers that cost research and exotic matter, each drawn around the hole, each a permanent bonus with a diary line, each tunable 8 times for small cheap wins. Open Problems: a branching tree of Faculty puzzles where some answers close others (a build choice), each with a perk and a Faculty line, plus endless "new questions" after five solved. A "Next up" button always points at the closest thing to buy.
+- **Quality of life (v0.3.1).** Hold Build, Tune or a module button to keep buying (slow at first, then faster; stops on release, when you can not afford the next one, or if your finger slides off; Ring and Open Problem starts stay single tap). Buy x1 / x10 / Max for modules. "Tune all affordable" on the Deep tab (cheapest first, tune-ups only). Pin a goal with the star on a ring, tune-up or problem and Next up shows its ETA and progress. A quiet ready dot on the Deep tab. A haptic tick on a buy. Collapsible Solved and Tuned sections. "While you were away" also lists what you can now afford. Settings in More: haptics, hold speed, reduced scene, number format.
 - **Stats page** (More > Stats): time played, rings built, problems solved, rescues, expeditions, events answered. Read-only, built from existing state.
 
 ## Updating
@@ -26,7 +27,7 @@ Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `G
 
 ## Layout
 - `engine.js` pure game logic (no DOM), `scene.js` the canvas animation, `ui.js` screens, `style.css`, `sw.js` offline worker, `manifest.webmanifest`
-- `tests/unit.js`, `tests/unit_v020.js` and `tests/unit_v030.js` engine checks (`for f in unit unit_v020 unit_v030; do node tests/$f.js; done`), `tests/pace.js` multi-day pacing model (`node tests/pace.js 90 1 mixed check`), `tests/fixtures/save-v0.1.0.json` and `save-v0.2.0.json` real old saves (the second was written by the v0.2.0 engine) used to prove old saves load, `tests/sim.js` pacing bot, `tests/browser_test.py` phone-size browser run (`python3 tests/browser_test.py`, needs Playwright + Chromium; `CHROME=/path` to pick a browser; screenshots land in `tests/shots/`)
+- `tests/unit.js`, `tests/unit_v020.js`, `tests/unit_v030.js` and `tests/unit_v031.js` engine checks (`for f in unit unit_v020 unit_v030 unit_v031; do node tests/$f.js; done`), `tests/browser_test.py` and `tests/browser_v031.py` phone-size browser runs (real touch holds via CDP; `python3 tests/browser_v031.py`), `tests/pace.js` multi-day pacing model (`node tests/pace.js 90 1 mixed check`), `tests/fixtures/save-v0.3.0.json` (a real v0.3.0 save), `tests/fixtures/save-v0.1.0.json` and `save-v0.2.0.json` real old saves (the second was written by the v0.2.0 engine) used to prove old saves load, `tests/sim.js` pacing bot, `tests/browser_test.py` phone-size browser run (`python3 tests/browser_test.py`, needs Playwright + Chromium; `CHROME=/path` to pick a browser; screenshots land in `tests/shots/`)
 
 ## Rules for events and experiments
 - Random events only count down and fire during live play. Time with the app closed never builds up an event, and a pending one drifts away (no penalty) on its own.
@@ -40,7 +41,14 @@ Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `G
 - Big numbers: every cost is clamped to 1e300. Ring cost growth eases from x1.38 to x1.2 after tier 18, bonus points are softcapped, problem cost growth eases after six answers. Tier 200 is about 1e30.
 - Prestige notes (v0.4.0): decide what resets (rings, tune levels, resources) and what is kept (Open Problems perks, roguelike style, plus Echoes in `state.meta`). Past about 1e250 plan for log-space or a Decimal type. Perks are plain `fx` keys on `OP`, easy to carry across runs.
 
+## Rules for hold-to-buy (v0.3.1)
+- The first buy happens on pointerdown, then it repeats (about 0.46 s wait, then 250 ms easing to 70 ms; Slow x1.6, Fast x0.6). The panel is not re-rendered while holding, so the pressed button stays put. The click that follows a pointer press is ignored (only keyboard clicks buy on click), so a tap is never a double-spend.
+- Stops on release, cancel, window blur, hidden tab, when `can()` fails (not affordable, ring fully tuned), or when the pointer leaves the button's box. Long-press context menu and text selection are blocked on hold buttons.
+- x10 is all-or-nothing; Max buys as many as energy allows. Both apply to modules only.
+- Saves: schema v4 adds `pin` (`null`, `{k:'ring'}`, `{k:'micro',id}` or `{k:'op',id}`) and `set` (haptics, hold, lite, fmt, qty, fold). `migrate()` fills and repairs both; a pin that is no longer doable is dropped.
+
 ## Version history
+- **0.3.1** quality of life: press-and-hold buying, buy x1/x10/Max, Tune all affordable, pinned goal, quiet ready dot, haptic tick, collapsible sections, away note lists what you can afford, settings in More. Schema v4 (`pin`, `set`), real v0.3.0 save fixture, `tests/unit_v031.js`, `tests/browser_v031.py`. No new game content, pacing unchanged. Backup of the previous version: branch `backup-v0.3.0`.
 - **0.3.0** the long game: Deep tab with the Ring Observatory (endless tiers, scene rings, micro-upgrades) and Open Problems (branching, exclusive choices, perks, Faculty lines, endless frontier), Next up button, stats page, schema v3 (`obs`, `op`, `flags.deep`), quiet update note instead of a popup, `tests/pace.js`, real v0.2.0 save fixture. Backup of the previous version: branch `backup-v0.2.0`.
 - **0.2.0** living scene (bent light, Doppler disk, station modules, probe trails and tethers, reddening stranded dots, sparks, cats in a window), random events with choices and diary reactions, Faculty experiments with five new bigger upgrades, `migrate()` extended (schema v2, storage key unchanged), service worker now installs with `cache: 'reload'` so an update can never mix old and new files.
 - **0.1.0** first build: station loop, orbit, diary, expeditions, first stranding and rescue, offline and saves.

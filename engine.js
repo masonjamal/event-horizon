@@ -4,8 +4,8 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 3;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.0';
+  var VERSION = 4;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.3.1';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -268,6 +268,7 @@
   function rint(rng, lo, hi) { return lo + Math.floor(rng() * (hi - lo + 1)); }
   function has(s, id) { return !!s.upg[id]; }
 
+  function defaultSettings() { return { haptics: true, hold: 'normal', lite: false, fmt: 'short', qty: '1', fold: { solved: false, tuned: false } }; }
   function newState() {
     var crew = {};
     CREW_IDS.forEach(function (id) { crew[id] = { status: 'ready', fatigue: 0, trips: 0, bond: null, lines: 0 }; });
@@ -291,7 +292,9 @@
       ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
       xp: { active: [], done: {} },     // Faculty experiments
       obs: { rings: 0, lv: [] },        // Ring Observatory: tiers built, micro level of each
-      op: { solved: {}, active: null, frontier: 0 }   // Open Problems
+      op: { solved: {}, active: null, frontier: 0 },  // Open Problems
+      pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
+      set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
 
@@ -436,6 +439,27 @@
     if (s.res.energy < c) return no('Not enough energy.');
     s.res.energy -= c; s.bld[id]++;
     return ok();
+  }
+  // v0.3.1: buy x1 / x10 / Max for modules. x10 is all-or-nothing (predictable); Max buys as many as energy allows.
+  function buildingCostN(s, id, n) {
+    var b = BUILDINGS[id], c = s.bld[id], t = 0;
+    for (var i = 0; i < n; i++) t += Math.ceil(b.base * Math.pow(b.growth, c + i));
+    return t;
+  }
+  function maxBuyable(s, id) {
+    var b = BUILDINGS[id], c = s.bld[id], e = s.res.energy, n = 0;
+    while (n < 5000) { var k = Math.ceil(b.base * Math.pow(b.growth, c + n)); if (!(e + 1e-9 >= k)) break; e -= k; n++; }
+    return n;
+  }
+  function qtyOf(s, id, qty) { return qty === '10' ? 10 : qty === 'max' ? maxBuyable(s, id) : 1; }
+  function buyQty(s, id, qty) {
+    var b = BUILDINGS[id]; if (!b) return no('Unknown module.');
+    var n = qtyOf(s, id, qty);
+    if (n < 1) return no('Not enough energy.');
+    var c = buildingCostN(s, id, n);
+    if (s.res.energy < c) return no('Not enough energy.');
+    s.res.energy -= c; s.bld[id] += n;
+    return ok(n > 1 ? b.name + ' \u00d7' + n + ' built.' : '');
   }
   function buyUpgrade(s, id) {
     var u = UPGRADES[id];
@@ -832,6 +856,7 @@
     var i = s.obs.rings, c = ringCost(i);
     if (!canPay(s, c)) return no('Not enough resources.');
     pay(s, c); s.obs.rings++; s.obs.lv[i] = 0;
+    if (s.pin && s.pin.k === 'ring') s.pin = null;
     diary(s, ringLine(i), true);
     return ok(ringName(i) + ' built.');
   }
@@ -842,7 +867,70 @@
     var c = microCost(s, i);
     if (!canPay(s, c)) return no('Not enough resources.');
     pay(s, c); s.obs.lv[i] = L + 1;
+    if (s.pin && s.pin.k === 'micro' && s.pin.id === i) s.pin = null;
     return ok(ringName(i) + ' tuned (' + (L + 1) + '/' + microMax(s) + ').');
+  }
+
+  // ---------- v0.3.1 quality of life: tune all, pin a goal, ready checks ----------
+  // Tune every ring up as far as resources allow, cheapest first (tune-ups only; never rings, problems or modules).
+  // dry = count only, nothing is spent.
+  function tuneAll(s, dry) {
+    if (!deepOpen(s)) return { n: 0 };
+    var t = dry ? Object.create(s) : s, n = s.obs.rings, mm = microMax(s), cost = [], i, count = 0;
+    if (dry) { t.res = { energy: s.res.energy, research: s.res.research, supplies: s.res.supplies, exotic: s.res.exotic }; t.obs = { rings: n, lv: s.obs.lv.slice() }; }
+    for (i = 0; i < n; i++) cost[i] = (t.obs.lv[i] || 0) < mm ? microCost(t, i) : null;
+    while (count < 4000) {
+      var best = -1;
+      for (i = 0; i < n; i++) if (cost[i] && canPay(t, cost[i]) && (best < 0 || cost[i].research < cost[best].research)) best = i;
+      if (best < 0) break;
+      pay(t, cost[best]); t.obs.lv[best] = (t.obs.lv[best] || 0) + 1; count++;
+      if (!dry && t.pin && t.pin.k === 'micro' && t.pin.id === best) t.pin = null;
+      cost[best] = t.obs.lv[best] < mm ? microCost(t, best) : null;
+    }
+    return { n: count };
+  }
+  function deepReady(s) {     // something on the Deep tab is affordable right now (drives the quiet dot)
+    if (!deepOpen(s)) return false;
+    if (canPay(s, ringCost(s.obs.rings))) return true;
+    var mm = microMax(s), i;
+    for (i = 0; i < s.obs.rings; i++) if ((s.obs.lv[i] || 0) < mm && canPay(s, microCost(s, i))) return true;
+    if (!s.op.active) { var ids = OP_IDS.concat(['frontier']); for (i = 0; i < ids.length; i++) if (opCanStart(s, ids[i]).ok) return true; }
+    return false;
+  }
+  // The pinned goal, or null (and cleared) if it is no longer a thing you can still do.
+  function pinGoal(s) {
+    var p = s.pin; if (!p) return null;
+    var good = false;
+    if (deepOpen(s)) {
+      if (p.k === 'ring') good = true;
+      else if (p.k === 'micro') good = p.id >= 0 && p.id < s.obs.rings && (s.obs.lv[p.id] || 0) < microMax(s);
+      else if (p.k === 'op') good = (p.id === 'frontier' || !!OP[p.id]) && opStatus(s, p.id) === 'open';
+    }
+    if (!good) { s.pin = null; return null; }
+    return p;
+  }
+  function setPin(s, k, id) {     // tap to pin, tap the same one again to unpin
+    if (!deepOpen(s)) return no('Not available yet.');
+    var cur = s.pin;
+    if (cur && cur.k === k && (k === 'ring' || cur.id === id)) { s.pin = null; return ok('Unpinned.'); }
+    var p = k === 'ring' ? { k: 'ring' } : { k: k, id: id };
+    s.pin = p;
+    if (!pinGoal(s)) return no('Can not pin that.');
+    return ok('Pinned.');
+  }
+  // Everything you can afford right now (for the "while you were away" note).
+  function affordNow(s) {
+    var o = { mods: [], upgrades: 0, orbit: false, experiments: 0, ring: false, tunes: 0, problems: [] }, i;
+    BUILDING_IDS.forEach(function (id) { var n = maxBuyable(s, id); if (n > 0) o.mods.push({ id: id, n: n }); });
+    UPGRADE_IDS.forEach(function (id) { if (upgradeVisible(s, id) && canPay(s, UPGRADES[id].cost)) o.upgrades++; });
+    var oc = orbitCost(s); o.orbit = !!oc && canPay(s, oc);
+    XP_IDS.forEach(function (id) { if (xpVisible(s, id) && xpCanStart(s, id).ok) o.experiments++; });
+    if (deepOpen(s)) {
+      o.ring = canPay(s, ringCost(s.obs.rings));
+      o.tunes = tuneAll(s, true).n;
+      OP_IDS.concat(['frontier']).forEach(function (id) { if (opCanStart(s, id).ok) o.problems.push(id === 'frontier' ? 'A new question' : OP[id].name); });
+    }
+    return o;
   }
 
   // Open Problems: a branching tree of Faculty puzzles. fx are permanent perks. excl = choosing this closes those (a build choice).
@@ -949,6 +1037,7 @@
     var c = opCanStart(s, id);
     if (!c.ok) return c;
     pay(s, opCost(s, id));
+    if (s.pin && s.pin.k === 'op' && s.pin.id === id) s.pin = null;
     s.op.active = { id: id, start: s.clock, end: s.clock + opDuration(s, id) };
     return ok((id === 'frontier' ? 'A new question' : OP[id].name) + ' started.');
   }
@@ -980,9 +1069,35 @@
     var a = s.op.active;
     if (!a || typeof a !== 'object' || (a.id !== 'frontier' && (!OP[a.id] || solved[a.id])) || !isFinite(a.start) || !isFinite(a.end)) s.op.active = null;
     else a.end = Math.min(a.end, a.start + (a.id === 'frontier' ? FRONTIER.dur : OP[a.id].dur));
-    if (o && o.gv && o.gv !== GAME_VERSION && s.clock > 30 && !s.flags['whatsnew_' + GAME_VERSION]) {
+    if (o && o.gv && (o.v || 0) < 3 && s.clock > 30 && !s.flags['whatsnew_0.3.0']) {
+      s.flags['whatsnew_0.3.0'] = true;
+      diary(s, 'the station has been updated to 0.3.0. there is a Deep tab now: rings to build around me, and problems for the Faculty. nothing you had was touched.', true);
+    }
+  }
+
+  // v0.3.0 -> v0.3.1 save upgrade (schema v4): pin and settings. Missing fields come from newState(); junk is repaired.
+  function migrateV4(s, o) {
+    var d = defaultSettings(), set = s.set;
+    if (!set || typeof set !== 'object' || Array.isArray(set)) set = {};
+    var fold = set.fold && typeof set.fold === 'object' && !Array.isArray(set.fold) ? set.fold : {};
+    s.set = {
+      haptics: typeof set.haptics === 'boolean' ? set.haptics : d.haptics,
+      hold: ['slow', 'normal', 'fast'].indexOf(set.hold) >= 0 ? set.hold : d.hold,
+      lite: typeof set.lite === 'boolean' ? set.lite : d.lite,
+      fmt: set.fmt === 'sci' ? 'sci' : 'short',
+      qty: ['1', '10', 'max'].indexOf(set.qty) >= 0 ? set.qty : d.qty,
+      fold: { solved: fold.solved === true, tuned: fold.tuned === true }
+    };
+    var p = s.pin, good = null;
+    if (p && typeof p === 'object') {
+      if (p.k === 'ring') good = { k: 'ring' };
+      else if (p.k === 'micro' && isFinite(p.id)) good = { k: 'micro', id: Math.floor(p.id) };
+      else if (p.k === 'op' && typeof p.id === 'string') good = { k: 'op', id: p.id };
+    }
+    s.pin = good; pinGoal(s);
+    if (o && o.gv && o.v === 3 && o.gv !== GAME_VERSION && s.clock > 30 && !s.flags['whatsnew_' + GAME_VERSION]) {
       s.flags['whatsnew_' + GAME_VERSION] = true;
-      diary(s, 'the station has been updated to ' + GAME_VERSION + '. there is a Deep tab now: rings to build around me, and problems for the Faculty. nothing you had was touched.', true);
+      diary(s, 'the station has been updated to ' + GAME_VERSION + '. hold a button and it keeps buying. there are settings in More. nothing you had was touched.', true);
     }
   }
 
@@ -1128,6 +1243,7 @@
     if (s.orbit < 0 || s.orbit >= ORBITS.length) s.orbit = 0;
     migrateV2(s, o);
     migrateV3(s, o);
+    migrateV4(s, o);
     sanitize(s);
     return s;
   }
@@ -1144,7 +1260,7 @@
     return { elapsed: elapsed, used: used, capped: elapsed > OFFLINE_CAP,
       energy: s.total.energy - before.energy, research: s.total.research - before.research,
       supplies: s.total.supplies - before.supplies, exotic: s.total.exotic - before.exotic,
-      events: s.queue.length - before.qlen };
+      events: s.queue.length - before.qlen, afford: affordNow(s) };
   }
   function exportSave(s) { return btoaSafe(serialize(s)); }
   function importSave(str) {
@@ -1176,6 +1292,7 @@
     RING: RING, OP: OP, OP_IDS: OP_IDS, FRONTIER: FRONTIER, BIG: BIG,
     ringKind: ringKind, ringName: ringName, ringCost: ringCost, ringPoints: ringPoints, ringMults: ringMults, softPts: softPts, microMax: microMax, microCost: microCost,
     deepOpen: deepOpen, buildRing: buildRing, buyMicro: buyMicro,
+    buyQty: buyQty, buildingCostN: buildingCostN, maxBuyable: maxBuyable, qtyOf: qtyOf, tuneAll: tuneAll, deepReady: deepReady, pinGoal: pinGoal, setPin: setPin, affordNow: affordNow, defaultSettings: defaultSettings,
     perk: perk, opCost: opCost, opDuration: opDuration, opStatus: opStatus, opClosedBy: opClosedBy, opCanStart: opCanStart, startProblem: startProblem, opProgress: opProgress, opSolvedCount: opSolvedCount,
     startExperiment: startExperiment, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
   };

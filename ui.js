@@ -5,7 +5,7 @@
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
-  var evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
+  var hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -14,7 +14,7 @@
   function fmt(n) {
     if (!isFinite(n)) return '0';
     var a = Math.abs(n);
-    if (a >= 1e18) return n.toExponential(2).replace('e+', 'e');
+    if (a >= 1e18 || (a >= 1000 && S && S.set && S.set.fmt === 'sci')) return n.toExponential(2).replace('e+', 'e');
     if (a < 1000) return a < 10 ? (Math.round(n * 10) / 10).toString() : Math.floor(n).toString();
     var u = ['K', 'M', 'B', 'T', 'Qa', 'Qi'], i = -1;
     while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
@@ -40,6 +40,10 @@
     if (!msg) return;
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  function buzz() {      // a very short haptic tick on a buy (Android; iPhone ignores it). Off switch in More.
+    if (S && S.set && S.set.haptics && navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
   }
 
   // ---------- save / load ----------
@@ -68,7 +72,11 @@
   function can(key) {
     var p = key.split(':');
     switch (p[0]) {
-      case 'b': return S.res.energy >= E.buildingCost(S, p[1]);
+      case 'b':
+        if (S.set.qty === 'max') return E.maxBuyable(S, p[1]) >= 1;
+        if (S.set.qty === '10') return S.res.energy >= E.buildingCostN(S, p[1], 10);
+        return S.res.energy >= E.buildingCost(S, p[1]);
+      case 'tuneall': return tuneCount() > 0;
       case 'u': return E.canPay(S, E.UPGRADES[p[1]].cost);
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
@@ -123,9 +131,17 @@
       case 'xpt': var xa = E.xpRunning(S, p[1]); return xa ? fmtTime(xa.end - S.clock) + ' left' : '';
       case 'opt': return S.op.active ? fmtTime(S.op.active.end - S.clock) + ' left' : '';
       case 'ringb': return ringBonusText();
-      case 'next': var n2 = nextUp(); return n2 ? n2.label + ' \u00b7 ' + costStr(n2.cost) + ' \u00b7 ' + etaText(n2.cost) : 'Nothing to buy right now.';
+      case 'next': var n2 = nextUp(); return n2 ? n2.label + ' \u00b7 ' + costStr(n2.cost) + ' \u00b7 ' + etaText(n2.cost) + (n2.kind === 'op' && S.op.active ? ' \u00b7 the Faculty is busy' : '') : 'Nothing to buy right now.';
       case 'eta': var et = etaText(p[1] === 'ring' ? E.ringCost(S.obs.rings) : p[1] === 'op' ? E.opCost(S, p[2]) : E.microCost(S, +p[2])); return p[1] === 'micro' && et === 'ready now' ? '' : et;
       case 'evleft': return S.ev.pending ? fmtTime(S.ev.pending.exp - S.clock) + ' left' : '';
+      case 'buyl':
+        var q = S.set.qty, bn = E.qtyOf(S, p[1], q);
+        return q === '1' || bn < 1 ? 'Build \u00b7 ' + fmt(E.buildingCost(S, p[1])) + ' energy' : 'Build \u00d7' + bn + ' \u00b7 ' + fmt(E.buildingCostN(S, p[1], bn)) + ' energy';
+      case 'cnt': return '\u00d7' + S.bld[p[1]];
+      case 'mlv': return (S.obs.lv[+p[1]] || 0) + '/' + E.microMax(S);
+      case 'mcost': return 'Tune \u00b7 ' + costStr(E.microCost(S, +p[1]));
+      case 'tuneall': var tn = tuneCount(); return tn + ' tune-up' + (tn === 1 ? '' : 's');
+      case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
       case 'catch': return '';
     }
     return '';
@@ -139,6 +155,11 @@
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
       case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
       case 'op': return E.opProgress(S);
+      case 'next':
+        var nx0 = nextUp(), f = 1;
+        if (!nx0) return 0;
+        for (var ck in nx0.cost) if (nx0.cost[ck] > 0) f = Math.min(f, S.res[ck] / nx0.cost[ck]);
+        return f;
     }
     return 0;
   }
@@ -157,7 +178,12 @@
     }
     n = document.querySelectorAll('[data-can]');
     for (i = 0; i < n.length; i++) { var ok = can(n[i].getAttribute('data-can')); if (n[i].disabled === ok) n[i].disabled = !ok; }
+    var dn = document.querySelector('#nav [data-id="deep"]');      // quiet ready dot: something on Deep is affordable (no popup, no sound)
+    if (dn) { var rd = tab !== 'deep' && deepReadyCached(); if (dn.classList.contains('ready') !== rd) dn.classList.toggle('ready', rd); }
   }
+  var rdCache = { t: 0, v: false }, tuneCache = { t: 0, v: 0 };
+  function deepReadyCached() { var now = Date.now(); if (now - rdCache.t > 400) rdCache = { t: now, v: !!(S.flags.deep && E.deepReady(S)) }; return rdCache.v; }
+  function tuneCount() { var now = Date.now(); if (now - tuneCache.t > 400) tuneCache = { t: now, v: E.deepOpen(S) ? E.tuneAll(S, true).n : 0 }; return tuneCache.v; }
 
   // ---------- render ----------
   function chip(label, key) { return '<div class="chip"><small>' + label + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
@@ -175,11 +201,14 @@
   function pStation() {
     var h = '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>';
     h += '<h2>Station modules</h2>';
+    h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
+      return '<button class="pick mini' + (S.set.qty === q[0] ? ' on' : '') + '" data-act="qty" data-id="' + q[0] + '" aria-pressed="' + (S.set.qty === q[0]) + '">' + q[1] + '</button>';
+    }).join('') + '<span class="muted small" style="align-self:center">Hold a button to keep buying.</span></div>';
     E.BUILDING_IDS.forEach(function (id) {
       var b = E.BUILDINGS[id];
-      h += '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted">\u00d7' + S.bld[id] + '</span><div class="muted small">' + b.desc + '</div></div>' +
+      h += '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted" data-bind="cnt:' + id + '"></span><div class="muted small">' + b.desc + '</div></div>' +
         '<div class="right small muted" data-bind="brate:' + id + '"></div></div>' +
-        '<button class="btn" data-act="buy" data-id="' + id + '" data-can="b:' + id + '">Build \u00b7 ' + fmt(E.buildingCost(S, id)) + ' energy</button></div>';
+        '<button class="btn holdable" data-act="buy" data-hold="1" data-id="' + id + '" data-can="b:' + id + '" data-bind="buyl:' + id + '"></button></div>';
     });
     var ups = E.UPGRADE_IDS.filter(function (id) { return E.upgradeVisible(S, id); });
     h += '<h2>The Faculty</h2>';
@@ -238,7 +267,15 @@
   function nextUp() {      // the cheapest-to-reach thing across rings, micro-upgrades and problems, so there is always a next step
     var now = Date.now();
     if (nextCache && now - nextCache.t < 200) return nextCache.v;
-    var best = null, i, mm = E.microMax(S);
+    var best = null, i, mm = E.microMax(S), pg = E.deepOpen(S) ? E.pinGoal(S) : null;
+    if (pg) {       // a pinned goal always wins; it shows its own ETA and progress
+      if (pg.k === 'ring') best = { kind: 'ring', pri: 0, label: 'Build the ' + E.ringName(S.obs.rings), cost: E.ringCost(S.obs.rings) };
+      else if (pg.k === 'micro') best = { kind: 'micro', pri: 2, id: pg.id, label: 'Tune the ' + E.ringName(pg.id) + ' (' + ((S.obs.lv[pg.id] || 0) + 1) + '/' + mm + ')', cost: E.microCost(S, pg.id) };
+      else best = { kind: 'op', pri: 1, id: pg.id, label: 'Start ' + (pg.id === 'frontier' ? 'a new question' : E.OP[pg.id].name), cost: E.opCost(S, pg.id) };
+      best.pinned = true; best.eta = etaOf(best.cost);
+      nextCache = { t: now, v: best };
+      return best;
+    }
     function consider(o) {
       o.eta = etaOf(o.cost);
       if (!best || o.eta < best.eta - 1e-9 || (Math.abs(o.eta - best.eta) < 1e-9 && (o.pri < best.pri || (o.pri === best.pri && (o.cost.research || 0) < (best.cost.research || 0))))) best = o;
@@ -265,21 +302,32 @@
     if (o.any) a.push('one of ' + o.any.map(function (x) { return E.OP[x].name; }).join(' / '));
     return a.join(' and ');
   }
+  function pinBtn(k, id) {
+    var on = !!S.pin && S.pin.k === k && (k === 'ring' || S.pin.id === id);
+    return '<button class="pinb' + (on ? ' on' : '') + '" data-act="pin" data-k="' + k + '"' + (id !== undefined ? ' data-id="' + id + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + (on ? 'Unpin this goal' : 'Pin this goal') + '">' + (on ? '\u2605' : '\u2606') + '</button>';
+  }
+  function foldBtn(key, label, n) {
+    var f = S.set.fold[key];
+    return '<button class="foldb" data-act="fold" data-id="' + key + '" aria-expanded="' + !f + '">' + (f ? '\u25b8 ' : '\u25be ') + label + ' (' + n + ')</button>';
+  }
   function pRings() {
     var n = S.obs.rings, mm = E.microMax(S), h = '<h2>Ring Observatory</h2>';
     h += '<div class="card"><div class="row"><div><b>' + n + ' ring' + (n === 1 ? '' : 's') + ' built</b><div class="muted small">Permanent bonuses. Each one is added to the scene around the hole.</div></div></div><div class="small" style="margin-top:6px" data-bind="ringb"></div></div>';
-    h += '<div class="card"><div class="row"><div><b>' + esc(E.ringName(n)) + '</b> <span class="tag">tier ' + (n + 1) + '</span><div class="muted small">' + kindText(n) + '</div></div></div>' +
+    h += '<div class="card"><div class="row"><div><b>' + esc(E.ringName(n)) + '</b> <span class="tag">tier ' + (n + 1) + '</span> ' + pinBtn('ring') + '<div class="muted small">' + kindText(n) + '</div></div></div>' +
       '<button class="btn go" data-act="ring" data-can="ring">Build \u00b7 ' + costStr(E.ringCost(n)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:ring"></div></div>';
     if (n) {
       h += '<div class="muted small" style="margin:8px 2px 0">Tune each ring up to ' + mm + ' times. Small, cheap, permanent.</div>';
-      var shown = showAllRings ? n : Math.min(n, 6);
-      for (var i = n - 1; i >= n - shown; i--) {
+      var idxs = [], tunedN = 0, i;
+      for (i = n - 1; i >= 0; i--) { if ((S.obs.lv[i] || 0) >= mm) tunedN++; if (!(S.set.fold.tuned && (S.obs.lv[i] || 0) >= mm)) idxs.push(i); }
+      if (tunedN) h += foldBtn('tuned', 'Tuned rings', tunedN);
+      var shownIdx = showAllRings ? idxs : idxs.slice(0, 6);
+      shownIdx.forEach(function (i) {
         var lv = S.obs.lv[i] || 0, k = E.ringKind(i);
-        h += '<div class="card ringrow"><div class="row"><div><span class="dot" style="background:' + KIND_COLOR[k] + '"></span><b>' + esc(E.ringName(i)) + '</b> <span class="muted small">' + lv + '/' + mm + '</span>' +
-          (lv >= mm ? ' <span class="tag good">tuned</span>' : '<div class="muted small" data-bind="eta:micro:' + i + '"></div>') + '</div>' +
-          (lv >= mm ? '' : '<button class="btn slim alt" data-act="micro" data-id="' + i + '" data-can="micro:' + i + '">Tune \u00b7 ' + costStr(E.microCost(S, i)) + '</button>') + '</div></div>';
-      }
-      if (n > 6) h += '<button class="btn alt" data-act="allrings">' + (showAllRings ? 'Show fewer rings' : 'Show all ' + n + ' rings') + '</button>';
+        h += '<div class="card ringrow"><div class="row"><div><span class="dot" style="background:' + KIND_COLOR[k] + '"></span><b>' + esc(E.ringName(i)) + '</b> <span class="muted small" data-bind="mlv:' + i + '"></span>' +
+          (lv >= mm ? ' <span class="tag good">tuned</span>' : ' ' + pinBtn('micro', i) + '<div class="muted small" data-bind="eta:micro:' + i + '"></div>') + '</div>' +
+          (lv >= mm ? '' : '<button class="btn slim alt holdable" data-act="micro" data-hold="1" data-id="' + i + '" data-can="micro:' + i + '" data-bind="mcost:' + i + '"></button>') + '</div></div>';
+      });
+      if (idxs.length > 6) h += '<button class="btn alt" data-act="allrings">' + (showAllRings ? 'Show fewer rings' : 'Show all ' + idxs.length + ' rings') + '</button>';
     }
     return h;
   }
@@ -295,25 +343,28 @@
       id = E.OP_IDS[i];
       var st = E.opStatus(S, id), o = E.OP[id];
       if (st === 'solved') solved.push(id);
-      else if (st === 'open') h += '<div class="card"><b>' + esc(o.name) + '</b><div class="small">' + esc(o.perk) + '</div><div class="muted small">' + esc(o.blurb) + '</div>' +
+      else if (st === 'open') h += '<div class="card"><b>' + esc(o.name) + '</b> ' + pinBtn('op', id) + '<div class="small">' + esc(o.perk) + '</div><div class="muted small">' + esc(o.blurb) + '</div>' +
         '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, id)) + '</div><button class="btn" data-act="opstart" data-id="' + id + '" data-can="op:' + id + '">Start \u00b7 ' + costStr(E.opCost(S, id)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:' + id + '"></div></div>';
       else if (st === 'locked') locked += '<div class="muted small dim">\u25cb ' + esc(o.name) + ' \u2014 needs ' + esc(reqNames(id)) + '</div>';
       else if (st === 'closed') closed += '<div class="muted small dim">\u2715 ' + esc(o.name) + ' \u2014 closed by ' + esc(E.OP[E.opClosedBy(S, id)].name) + '</div>';
     }
     var fs = E.opStatus(S, 'frontier');
-    if (fs === 'open') h += '<div class="card"><b>A new question</b> <span class="muted small">\u00d7' + S.op.frontier + ' answered</span><div class="small">Rings 3% stronger per answer (softcapped). Never runs out.</div><div class="muted small">The Faculty keeps asking. The answers keep being a little worse than the questions.</div>' +
+    if (fs === 'open') h += '<div class="card"><b>A new question</b> <span class="muted small">\u00d7' + S.op.frontier + ' answered</span> ' + pinBtn('op', 'frontier') + '<div class="small">Rings 3% stronger per answer (softcapped). Never runs out.</div><div class="muted small">The Faculty keeps asking. The answers keep being a little worse than the questions.</div>' +
       '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, 'frontier')) + '</div><button class="btn" data-act="opstart" data-id="frontier" data-can="op:frontier">Start \u00b7 ' + costStr(E.opCost(S, 'frontier')) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:frontier"></div></div>';
     else if (fs === 'locked') locked += '<div class="muted small dim">\u25cb A new question \u2014 after ' + E.FRONTIER.need + ' problems are solved</div>';
     if (locked || closed) h += '<div class="card dimcard">' + locked + closed + '</div>';
     if (solved.length) {
-      h += '<h2>Solved</h2>';
-      solved.forEach(function (sid) { var o = E.OP[sid]; h += '<div class="card"><b>' + esc(o.name) + '</b> <span class="tag good">solved</span><div class="small">' + esc(o.perk.split('. ')[0].replace(/\.$/, '') + '.') + '</div><div class="muted small" style="font-style:italic;margin-top:4px">The Faculty: \u201c' + esc(o.line) + '\u201d</div></div>'; });
+      h += '<h2>Solved</h2>' + foldBtn('solved', 'Solved problems', solved.length);
+      if (!S.set.fold.solved) solved.forEach(function (sid) { var o = E.OP[sid]; h += '<div class="card"><b>' + esc(o.name) + '</b> <span class="tag good">solved</span><div class="small">' + esc(o.perk.split('. ')[0].replace(/\.$/, '') + '.') + '</div><div class="muted small" style="font-style:italic;margin-top:4px">The Faculty: \u201c' + esc(o.line) + '\u201d</div></div>'; });
     }
     return h;
   }
   function pDeep() {
     if (!S.flags.deep) return '<div class="card muted">Nothing this deep yet. Bring back some exotic matter and keep the labs running.</div>';
-    var h = '<div class="card next"><div class="muted small">NEXT UP</div><div class="small" data-bind="next"></div><button class="btn go" data-act="next" data-can="next">Do it</button></div>';
+    var nx = nextUp();
+    var h = '<div class="card next"><div class="muted small" data-bind="nexthd"></div><div class="small" data-bind="next"></div>' + (nx && nx.pinned ? '<div class="bar"><i data-bar="next"></i></div>' : '') +
+      '<button class="btn go" data-act="next" data-can="next">Do it</button></div>';
+    if (S.obs.rings) h += '<button class="btn alt" data-act="tuneall" data-can="tuneall">Tune all affordable \u00b7 <span data-bind="tuneall"></span></button>';
     return h + pRings() + pProblems();
   }
   function fmtLong(sec) {
@@ -436,6 +487,15 @@
   function pMore() {
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
+    h += '<h2>Settings</h2><div class="card">' +
+      '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
+      '<button class="pick mini' + (S.set.haptics ? ' on' : '') + '" data-act="sethaptics" aria-pressed="' + S.set.haptics + '">' + (S.set.haptics ? 'On' : 'Off') + '</button></div>' +
+      '<div class="small" style="margin-top:12px"><b>Hold speed</b> <span class="muted">how fast holding a button repeats</span></div><div class="chips">' +
+      [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(function (q) { return '<button class="pick mini' + (S.set.hold === q[0] ? ' on' : '') + '" data-act="sethold" data-id="' + q[0] + '" aria-pressed="' + (S.set.hold === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><div><b>Reduced scene</b><div class="muted small">A calm picture once a second. Saves battery.</div></div>' +
+      '<button class="pick mini' + (S.set.lite ? ' on' : '') + '" data-act="setlite" aria-pressed="' + S.set.lite + '">' + (S.set.lite ? 'On' : 'Off') + '</button></div>' +
+      '<div class="small" style="margin-top:12px"><b>Number format</b> <span class="muted">12.3M or 1.23e7</span></div><div class="chips">' +
+      [['short', 'Short'], ['sci', 'Scientific']].map(function (q) { return '<button class="pick mini' + (S.set.fmt === q[0] ? ' on' : '') + '" data-act="setfmt" data-id="' + q[0] + '" aria-pressed="' + (S.set.fmt === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
     h += '<button class="btn alt" data-act="savenow">Save now</button>';
     h += '<button class="btn alt" data-act="export">Export save (copy to keep a backup)</button>';
@@ -446,11 +506,23 @@
     return h;
   }
 
+  function affordText(a) {       // "While you were away" also says what you can afford now
+    if (!a) return '';
+    var o = [];
+    a.mods.forEach(function (m) { var b = E.BUILDINGS[m.id]; o.push(m.n === 1 ? 'a ' + b.name : 'up to ' + m.n + ' ' + b.name + 's'); });
+    if (a.upgrades) o.push(a.upgrades + ' Faculty upgrade' + (a.upgrades > 1 ? 's' : ''));
+    if (a.orbit) o.push('a closer orbit');
+    if (a.experiments) o.push(a.experiments + ' experiment' + (a.experiments > 1 ? 's' : ''));
+    if (a.ring) o.push('the next ring');
+    if (a.tunes) o.push(a.tunes + ' tune-up' + (a.tunes > 1 ? 's' : ''));
+    a.problems.forEach(function (n) { o.push(n); });
+    return o.length ? '\n\nYou can now afford: ' + o.join(', ') + '.' : '';
+  }
   function modalHtml() {
     var m = null;
     if (awayReport) {
       var r = awayReport;
-      m = { title: 'Welcome back', body: 'You were away ' + fmtTime(r.elapsed) + (r.capped ? ' (progress is capped at ' + fmtTime(E.OFFLINE_CAP) + ')' : '') + '.\n\nWhile you were gone: +' + fmt(r.energy) + ' energy, +' + fmt(r.research) + ' research, +' + fmt(r.supplies) + ' supplies' + (r.exotic > 0 ? ', +' + fmt(r.exotic) + ' exotic' : '') + '.' + (r.events > 0 ? '\n\n' + r.events + ' thing' + (r.events > 1 ? 's' : '') + ' happened. Next screens tell you.' : '') };
+      m = { title: 'Welcome back', body: 'You were away ' + fmtTime(r.elapsed) + (r.capped ? ' (progress is capped at ' + fmtTime(E.OFFLINE_CAP) + ')' : '') + '.\n\nWhile you were gone: +' + fmt(r.energy) + ' energy, +' + fmt(r.research) + ' research, +' + fmt(r.supplies) + ' supplies' + (r.exotic > 0 ? ', +' + fmt(r.exotic) + ' exotic' : '') + '.' + (r.events > 0 ? '\n\n' + r.events + ' thing' + (r.events > 1 ? 's' : '') + ' happened. Next screens tell you.' : '') + affordText(r.afford) };
     } else if (S.queue.length) m = S.queue[0];
     else if (evOpen && S.ev.pending) {
       var d = E.EVENTS[S.ev.pending.id], cs = E.eventChoices(S);
@@ -471,7 +543,7 @@
       S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin)].join('|');
   }
 
   function render() {
@@ -488,12 +560,14 @@
   }
 
   // ---------- actions ----------
+  var BUYS = ['buy', 'upg', 'orbit', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
+  function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
     switch (a) {
       case 'tab': tab = id; window.scrollTo(0, 0); exportText = ''; break;
       case 'scoop': E.scoop(S); refresh(); return;
-      case 'buy': r = E.buy(S, id); break;
+      case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
       case 'orbit': r = E.orbitCloser(S); break;
       case 'back': r = E.orbitBack(S); break;
@@ -510,6 +584,14 @@
       case 'ring': r = E.buildRing(S); break;
       case 'micro': r = E.buyMicro(S, +id); break;
       case 'opstart': r = E.startProblem(S, id); break;
+      case 'qty': S.set.qty = id; break;
+      case 'pin': r = E.setPin(S, el.getAttribute('data-k'), el.getAttribute('data-k') === 'micro' ? +id : id); break;
+      case 'tuneall': r = E.tuneAll(S, false); r = r.n ? { ok: true, msg: 'Tuned ' + r.n + ' time' + (r.n > 1 ? 's' : '') + '.' } : { ok: false, msg: 'Nothing to tune yet.' }; tuneCache.t = 0; break;
+      case 'fold': S.set.fold[id] = !S.set.fold[id]; break;
+      case 'sethaptics': S.set.haptics = !S.set.haptics; if (S.set.haptics) buzz(); break;
+      case 'sethold': S.set.hold = id; break;
+      case 'setlite': S.set.lite = !S.set.lite; break;
+      case 'setfmt': S.set.fmt = id; break;
       case 'allrings': showAllRings = !showAllRings; break;
       case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
       case 'next':
@@ -537,7 +619,10 @@
         else { resetArm = Date.now() + 4000; setTimeout(function () { if (resetArm && resetArm <= Date.now()) { resetArm = 0; lastSig = ''; } }, 4200); }
         break;
     }
+    if (r && r.ok && BUYS.indexOf(a) >= 0) buzz();
     if (r && r.msg) toast(r.msg);
+    syncLite();
+    rdCache.t = 0;
     lastDiary = S.diary[S.diary.length - 1];
     nextCache = null;
     save(true);
@@ -547,8 +632,61 @@
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el || el.disabled) return;
+    if (el.hasAttribute('data-hold') && ev.detail !== 0) return;      // a pointer press already did its buy on pointerdown; only keyboard clicks (detail 0) come through here
     act(el.getAttribute('data-act'), el);
   });
+
+  // ---------- press and hold to buy (Build, Tune, modules) ----------
+  // The first buy happens on pointerdown, then it repeats: slow at first, then faster. It stops on release/cancel, when the next one is
+  // not affordable, or when the finger leaves the button. The panel is not re-rendered while holding, so the pressed button stays put.
+  var HOLD_MUL = { slow: 1.6, normal: 1, fast: 0.6 };
+  function holdStep(h) {
+    var key = h.el.getAttribute('data-can');
+    if (!can(key)) return false;
+    var id = h.el.getAttribute('data-id'), r = h.a === 'buy' ? E.buyQty(S, id, S.set.qty) : E.buyMicro(S, +id);
+    if (!r || !r.ok) return false;
+    buzz(); nextCache = null; rdCache.t = 0; tuneCache.t = 0; h.last = Date.now(); h.n++;
+    refresh();
+    return true;
+  }
+  function holdInside(h) {
+    if (!h.el.isConnected) return false;
+    var b = h.el.getBoundingClientRect();
+    return h.x >= b.left && h.x <= b.right && h.y >= b.top && h.y <= b.bottom;
+  }
+  function holdNext(h) {
+    var m = HOLD_MUL[S.set.hold] || 1, wait = h.n <= 1 ? 460 * m : Math.max(70, 250 * Math.pow(0.88, h.n - 2)) * m;
+    h.timer = setTimeout(function () {
+      if (hold !== h) return;
+      if (!holdInside(h) || Date.now() - h.last < 40 || !holdStep(h)) { stopHold(); return; }
+      holdNext(h);
+    }, wait);
+  }
+  function stopHold() {
+    var h = hold; if (!h) return;
+    hold = null; clearTimeout(h.timer);
+    nextCache = null; lastDiary = S.diary[S.diary.length - 1];
+    save(true); render();
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    if (ev.button > 0) return;
+    var el = ev.target.closest ? ev.target.closest('[data-hold]') : null;
+    if (!el || el.disabled) return;
+    if (hold && hold.pid === ev.pointerId) return;
+    if (hold) stopHold();
+    var h = { a: el.getAttribute('data-act'), el: el, pid: ev.pointerId, x: ev.clientX, y: ev.clientY, n: 0, last: 0, timer: 0 };
+    if (!holdStep(h)) { toast(h.a === 'buy' ? 'Not enough energy.' : 'Not enough resources.'); return; }
+    hold = h; holdNext(h);
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function (ev) { if (hold && (ev.pointerId === hold.pid || ev.pointerId === undefined)) stopHold(); }, true); });
+  document.addEventListener('pointermove', function (ev) {
+    if (!hold || ev.pointerId !== hold.pid) return;
+    hold.x = ev.clientX; hold.y = ev.clientY;
+    if (!holdInside(hold)) stopHold();
+  }, true);
+  window.addEventListener('blur', stopHold);
+  document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('[data-hold]')) ev.preventDefault(); });   // no context menu from a long press
+  document.addEventListener('selectstart', function (ev) { if (ev.target && ev.target.closest && ev.target.closest('[data-hold]')) ev.preventDefault(); });
 
   // ---------- main loop ----------
   function tick() {
@@ -564,7 +702,7 @@
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
     save(false);
-    if (sigNow() !== lastSig) render(); else refresh();
+    if (!hold && sigNow() !== lastSig) render(); else refresh();
   }
 
   // ---------- boot ----------
@@ -576,6 +714,7 @@
     renderRes();
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station') render(); } });
+    syncLite();
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;
@@ -584,7 +723,7 @@
     save(true);
     setInterval(tick, 250);
     scene.start();
-    document.addEventListener('visibilitychange', function () { if (document.hidden) save(true); else tick(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { stopHold(); save(true); } else tick(); });
     window.addEventListener('pagehide', function () { save(true); });
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
