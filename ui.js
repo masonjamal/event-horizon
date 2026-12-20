@@ -5,7 +5,7 @@
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
-  var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = '', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
+  var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = 'https://event-horizon-sync.jamalmillsap99.workers.dev', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 

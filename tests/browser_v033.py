@@ -51,6 +51,7 @@ async def main():
         pctx, ph = await newpage(b, True, True)
         await more(ph)
         check('Cloud sync card shows on More (not linked yet)', bool(await ph.query_selector('[data-act=sycreate]')) and bool(await ph.query_selector('[data-act=sylink]')))
+        check('address field is prefilled with the default Worker', (await ph.input_value('#syurl')) == 'https://event-horizon-sync.jamalmillsap99.workers.dev')
         await ph.fill('#syurl', 'not a url'); await ph.tap('[data-act=sycreate]'); await ph.wait_for_timeout(300)
         check('a bad address is refused and nothing is set up', await ph.evaluate("!__EH.sy.cfg()"))
         await ph.fill('#syurl', WURL); await ph.tap('[data-act=sycreate]')

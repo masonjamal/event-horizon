@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.3)
+## What's in it (v0.3.4)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -58,6 +58,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 
 ## Version history
 - **0.3.3** cloud sync (Cloudflare Worker + KV), link codes, conflict rule with Swap, More > Cloud sync card. No save schema change (sync settings live outside the game save). Backup of the previous version: branch `backup-v0.3.2`.
+- **0.3.4** the Cloud sync address field is prefilled with the project Worker, so a new device only needs the link code (or just Create). Backup of the previous version: branch `backup-v0.3.3`.
 - **0.3.2** trip rewards shown up front: the plan card lists the expected supplies, exotic and research for the chosen destination and lead (ranges, with the exotic chance on Debris), what scales it (crew loot bonus, Skirt Charts, exotic perks) and what a failed trip pays (about 35%). Each destination chip shows its range too. New `E.tripLoot()`, `tests/unit_v032.js` checks the shown ranges against 400 real trips per destination and lead. No save change (still schema v4). Backup of the previous version: branch `backup-v0.3.1`.
 - **0.3.1** quality of life: press-and-hold buying, buy x1/x10/Max, Tune all affordable, pinned goal, quiet ready dot, haptic tick, collapsible sections, away note lists what you can afford, settings in More. Schema v4 (`pin`, `set`), real v0.3.0 save fixture, `tests/unit_v031.js`, `tests/browser_v031.py`. No new game content, pacing unchanged. Backup of the previous version: branch `backup-v0.3.0`.
 - **0.3.0** the long game: Deep tab with the Ring Observatory (endless tiers, scene rings, micro-upgrades) and Open Problems (branching, exclusive choices, perks, Faculty lines, endless frontier), Next up button, stats page, schema v3 (`obs`, `op`, `flags.deep`), quiet update note instead of a popup, `tests/pace.js`, real v0.2.0 save fixture. Backup of the previous version: branch `backup-v0.2.0`.
