@@ -113,3 +113,22 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 #nav button.ready::after { content: ''; position: absolute; top: 8px; right: 30%; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: .85; }
 /* v0.3.3: cloud sync card */
 .field { width: 100%; box-sizing: border-box; background: #0c0a14; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 14px ui-monospace, Menlo, Consolas, monospace; margin: 10px 0; }
+
+/* v0.3.5: widescreen (PC) layout. Same colors and cards; three columns, no bottom nav. Phones keep the one-column layout. */
+.col { display: none; }
+@media (min-width: 1000px) {
+  html, body { height: 100%; overflow: hidden; }
+  #app { max-width: none; height: 100vh; height: 100dvh; margin: 0; padding: 8px 16px 10px; display: grid; gap: 0 16px;
+    grid-template-columns: minmax(300px, 1fr) minmax(380px, 1.25fr) minmax(300px, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    grid-template-areas: "top top top" "res res res" "L scene R" "L ev R" "L M R"; }
+  #top { grid-area: top; } #res { grid-area: res; margin: 4px 0 8px; position: static; background: none; padding: 0; }
+  #res { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } .chip { padding: 8px 12px; } .chip b { font-size: 20px; } .chip small, .chip i { font-size: 12px; }
+  #scene { grid-area: scene; height: clamp(220px, 34vh, 460px); }
+  #evbar { grid-area: ev; margin: 8px 0 0; }
+  #panel, #nav { display: none; }
+  .col { display: block; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 24px 0; scrollbar-width: thin; scrollbar-color: #2a2540 transparent; }
+  #colL { grid-area: L; } #colM { grid-area: M; margin-top: 8px; } #colR { grid-area: R; }
+  .col > h2:first-child { margin-top: 4px; }
+  #toast { bottom: 24px; }
+}
+@media (min-width: 1000px) and (min-width: 1500px) { body { font-size: 17px; } .small { font-size: 14px; } }

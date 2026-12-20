@@ -61,7 +61,7 @@
     var m = { pushed: what === 'setup' ? 'Cloud sync is on.' : 'Synced.', adopted: null, kept: 'Synced. Kept this device (more progress).', offline: 'Offline. Try again later.',
       badurl: 'That address does not look right.', badlink: 'That link code did not work.', refused: 'Update this device first: the cloud save is newer.', error: 'Sync hit an error. It will retry.', busy: 'Already syncing.' }[r.kind];
     if (m) toast(m);
-    lastSig = ''; refresh(); if (tab === 'more') render();
+    lastSig = ''; refresh(); if (tab === 'more' || isWide()) render();
   }
   function syncAgo(t) { var s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
   function syncStatus() {
@@ -593,7 +593,7 @@
   }
 
   function sigNow() {
-    return [tab, S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id; }).join(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
@@ -603,12 +603,29 @@
       !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
   }
 
+  // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
+  var mq = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : null;
+  function isWide() { return !!(mq && mq.matches); }
+  function wideCols() {
+    var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
+    var M = (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
+    var R = tab === 'stats' ? pStats() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
+    return [L, M, R];
+  }
   function render() {
     renderNav();
+    var wide = isWide();
+    document.body.classList.toggle('wide', wide);
     var p = $('panel');
-    var keepScroll = p.scrollTop;
-    var html = tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : pMore();
-    p.innerHTML = html;
+    if (wide) {
+      p.innerHTML = '';
+      var c = wideCols();
+      $('colL').innerHTML = c[0]; $('colM').innerHTML = c[1]; $('colR').innerHTML = c[2];
+    } else {
+      $('colL').innerHTML = ''; $('colM').innerHTML = ''; $('colR').innerHTML = '';
+    }
+    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : pMore();
+    if (!wide) p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
     $('modal-root').innerHTML = modalHtml();
@@ -780,7 +797,7 @@
     $('ver').textContent = 'v' + E.GAME_VERSION;
     renderRes();
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
-      onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station') render(); } });
+      onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });
     syncLite();
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
@@ -796,6 +813,7 @@
     render();
     save(true);
     if (sy && sy.cfg()) sy.sync('open').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
+    if (mq) { var onMq = function () { stopHold(); lastSig = ''; render(); }; if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq); }
     setInterval(tick, 250);
     scene.start();
     document.addEventListener('visibilitychange', function () {
