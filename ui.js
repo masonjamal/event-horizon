@@ -5,7 +5,7 @@
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
-  var hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
+  var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = '', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -42,8 +42,54 @@
     clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200);
   }
 
+  function syLock(p, what) { toast('Syncing\u2026'); p.then(function (r) { syncMsg(r, what); }, function () { toast('Sync hit an error.'); }); }
   function buzz() {      // a very short haptic tick on a buy (Android; iPhone ignores it). Off switch in More.
     if (S && S.set && S.set.haptics && navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
+  }
+
+  // ---------- cloud sync (v0.3.3) ----------
+  function adoptCloud(ns, info) {       // another save won: switch to it quietly (the one we left is kept: More > Cloud sync > Swap)
+    stopHold();
+    S = ns; lastSave = 0; nextCache = null; lastSig = ''; tuneCache.t = 0; rdCache.t = 0;
+    lastDiary = S.diary[S.diary.length - 1];
+    save(true); syncLite();
+    toast(info.kind === 'swap' ? 'Swapped to the other save.' : 'Loaded your newer save from the cloud.');
+    render();
+  }
+  function syncMsg(r, what) {
+    if (!r) return;
+    var m = { pushed: what === 'setup' ? 'Cloud sync is on.' : 'Synced.', adopted: null, kept: 'Synced. Kept this device (more progress).', offline: 'Offline. Try again later.',
+      badurl: 'That address does not look right.', badlink: 'That link code did not work.', refused: 'Update this device first: the cloud save is newer.', error: 'Sync hit an error. It will retry.', busy: 'Already syncing.' }[r.kind];
+    if (m) toast(m);
+    lastSig = ''; refresh(); if (tab === 'more') render();
+  }
+  function syncAgo(t) { var s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+  function syncStatus() {
+    var c = sy && sy.cfg(), st = sy && sy.status();
+    if (!c) return '';
+    if (st.state === 'syncing') return 'Syncing\u2026';
+    if (st.state === 'offline' || st.state === 'error' || st.state === 'refused') return st.msg + (c.at ? ' Last synced ' + syncAgo(c.at) + '.' : '');
+    return c.at ? 'Linked. Last synced ' + syncAgo(c.at) + '.' : 'Linked. Waiting for the first sync.';
+  }
+  function syncCard() {
+    if (!sy) return '<h2>Cloud sync</h2><div class="card muted small">Cloud sync needs a secure (https) page. Open the installed app or the web address.</div>';
+    var c = sy.cfg(), h = '<h2>Cloud sync</h2><div class="card">';
+    if (!c) {
+      h += '<div class="small">Keep one save on your phone and your PC. Free, with your own Cloudflare Worker (see the repo\u2019s cloud folder). You can still use Export/Import below.</div>' +
+        '<input id="syurl" class="field" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://event-horizon-sync.yourname.workers.dev" value="' + esc(SYNC_DEFAULT_URL) + '">' +
+        '<button class="btn" data-act="sycreate">Create sync on this device</button>' +
+        '<div class="small muted" style="margin-top:12px">Already set up on another device?</div>' +
+        '<textarea id="sylink" placeholder="Paste the link code from your other device"></textarea><button class="btn alt" data-act="sylink">Link this device</button>';
+    } else {
+      h += '<div class="small" data-bind="syncst"></div>' +
+        '<button class="btn" data-act="sysync">Sync now</button>' +
+        '<button class="btn alt" data-act="sycode">' + (syShow ? 'Hide link code' : 'Show link code (for your other device)') + '</button>';
+      if (syShow) h += '<textarea id="sycodeout" readonly>' + esc(sy.linkString()) + '</textarea><div class="small muted">Anyone with this code can read and change your cloud save. Keep it private.</div><button class="btn alt" data-act="sycopy">Copy link code</button>';
+      var o = sy.other();
+      if (o) h += '<div class="small" style="margin-top:12px">The other save (from ' + esc(o.from) + ', ' + syncAgo(o.at) + ', progress ' + fmt(o.score) + ') is kept.</div><button class="btn alt" data-act="syswap">Swap to the other save</button>';
+      h += '<button class="btn alt" data-act="syunlink">Unlink this device</button>';
+    }
+    return h + '</div>';
   }
 
   // ---------- save / load ----------
@@ -151,6 +197,7 @@
       case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
       case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead));
       case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
+      case 'syncst': return syncStatus();
       case 'catch': return '';
     }
     return '';
@@ -507,6 +554,7 @@
       [['short', 'Short'], ['sci', 'Scientific']].map(function (q) { return '<button class="pick mini' + (S.set.fmt === q[0] ? ' on' : '') + '" data-act="setfmt" data-id="' + q[0] + '" aria-pressed="' + (S.set.fmt === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
     h += '<button class="btn alt" data-act="savenow">Save now</button>';
+    h += syncCard();
     h += '<button class="btn alt" data-act="export">Export save (copy to keep a backup)</button>';
     if (exportText) h += '<textarea id="exp" readonly>' + esc(exportText) + '</textarea><button class="btn alt" data-act="copy">Copy to clipboard</button>';
     h += '<textarea id="imp" placeholder="Paste a save string here to import it"></textarea><button class="btn alt" data-act="import">Import pasted save</button>';
@@ -552,7 +600,7 @@
       S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin)].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
   }
 
   function render() {
@@ -574,7 +622,7 @@
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
     switch (a) {
-      case 'tab': tab = id; window.scrollTo(0, 0); exportText = ''; break;
+      case 'tab': tab = id; window.scrollTo(0, 0); exportText = ''; syShow = false; break;
       case 'scoop': E.scoop(S); refresh(); return;
       case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
@@ -611,6 +659,15 @@
       case 'evclose': evOpen = false; break;
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
       case 'ok': if (awayReport) awayReport = null; else S.queue.shift(); break;
+      case 'sycreate': syLock(sy.setup($('syurl') && $('syurl').value), 'setup'); return;
+      case 'sylink': syLock(sy.link($('sylink') && $('sylink').value), 'link'); return;
+      case 'sysync': syLock(sy.sync('manual'), 'manual'); return;
+      case 'sycode': syShow = !syShow; break;
+      case 'sycopy':
+        try { navigator.clipboard.writeText(sy.linkString()).then(function () { toast('Link code copied.'); }, function () { var t = $('sycodeout'); if (t) t.select(); toast('Select and copy the code.'); }); } catch (e) { var t2 = $('sycodeout'); if (t2) t2.select(); }
+        return;
+      case 'syswap': if (!sy.swap()) toast('Nothing to swap to.'); return;
+      case 'syunlink': sy.unlink(); syShow = false; toast('Unlinked. Your save on this device is untouched.'); break;
       case 'savenow': save(true); toast('Saved.'); break;
       case 'export': exportText = E.exportSave(S); break;
       case 'copy':
@@ -711,6 +768,7 @@
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
     save(false);
+    if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
     if (!hold && sigNow() !== lastSig) render(); else refresh();
   }
 
@@ -728,11 +786,22 @@
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;
     lastDiary = S.diary[S.diary.length - 1];
+    try {
+      if (window.EHSync && window.crypto && window.crypto.subtle && window.fetch) {
+        sy = window.EHSync.create({ E: E, now: Date.now, crypto: window.crypto, defaultUrl: SYNC_DEFAULT_URL, fetch: function (u, o) { return window.fetch(u, o); },
+          store: { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del: function (k) { try { localStorage.removeItem(k); } catch (e) {} } },
+          getState: function () { return S; }, adopt: adoptCloud });
+      }
+    } catch (e) { sy = null; }
     render();
     save(true);
+    if (sy && sy.cfg()) sy.sync('open').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
     setInterval(tick, 250);
     scene.start();
-    document.addEventListener('visibilitychange', function () { if (document.hidden) { stopHold(); save(true); } else tick(); });
+    document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { stopHold(); save(true); if (sy && sy.cfg() && Date.now() - syLastHide > 30000) { syLastHide = Date.now(); sy.sync('hide'); } } else tick();
+  });
+  window.addEventListener('online', function () { if (sy && sy.cfg()) sy.sync('online'); });
     window.addEventListener('pagehide', function () { save(true); });
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -743,7 +812,7 @@
         });
       }).catch(function () {});
     }
-    window.__EH = { get S() { return S; }, E: E, get sel() { return sel; }, get scene() { return scene; }, openEvent: function () { evOpen = true; evArm = Date.now() + 900; render(); } };   // handy for debugging/tests
+    window.__EH = { get sy() { return sy; }, get S() { return S; }, E: E, get sel() { return sel; }, get scene() { return scene; }, openEvent: function () { evOpen = true; evArm = Date.now() + 900; render(); } };   // handy for debugging/tests
   }
   boot();
 })();
