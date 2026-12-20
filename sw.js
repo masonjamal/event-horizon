@@ -1,5 +1,5 @@
 /* Event Horizon service worker: offline shell, stale-while-revalidate. Saves live in localStorage and are untouched by updates. */
-var CACHE = 'eh-0.3.1';
+var CACHE = 'eh-0.3.2';
 var ASSETS = ['./', 'index.html', 'style.css', 'engine.js', 'scene.js', 'ui.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 

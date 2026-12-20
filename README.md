@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.1)
+## What's in it (v0.3.2)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -27,7 +27,7 @@ Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `G
 
 ## Layout
 - `engine.js` pure game logic (no DOM), `scene.js` the canvas animation, `ui.js` screens, `style.css`, `sw.js` offline worker, `manifest.webmanifest`
-- `tests/unit.js`, `tests/unit_v020.js`, `tests/unit_v030.js` and `tests/unit_v031.js` engine checks (`for f in unit unit_v020 unit_v030 unit_v031; do node tests/$f.js; done`), `tests/browser_test.py` and `tests/browser_v031.py` phone-size browser runs (real touch holds via CDP; `python3 tests/browser_v031.py`), `tests/pace.js` multi-day pacing model (`node tests/pace.js 90 1 mixed check`), `tests/fixtures/save-v0.3.0.json` (a real v0.3.0 save), `tests/fixtures/save-v0.1.0.json` and `save-v0.2.0.json` real old saves (the second was written by the v0.2.0 engine) used to prove old saves load, `tests/sim.js` pacing bot, `tests/browser_test.py` phone-size browser run (`python3 tests/browser_test.py`, needs Playwright + Chromium; `CHROME=/path` to pick a browser; screenshots land in `tests/shots/`)
+- `tests/unit.js`, `tests/unit_v020.js`, `tests/unit_v030.js` and `tests/unit_v031.js` engine checks (`for f in unit unit_v020 unit_v030 unit_v031 unit_v032; do node tests/$f.js; done`), `tests/browser_test.py` and `tests/browser_v031.py` phone-size browser runs (real touch holds via CDP; `python3 tests/browser_v031.py`), `tests/pace.js` multi-day pacing model (`node tests/pace.js 90 1 mixed check`), `tests/fixtures/save-v0.3.0.json` (a real v0.3.0 save), `tests/fixtures/save-v0.1.0.json` and `save-v0.2.0.json` real old saves (the second was written by the v0.2.0 engine) used to prove old saves load, `tests/sim.js` pacing bot, `tests/browser_test.py` phone-size browser run (`python3 tests/browser_test.py`, needs Playwright + Chromium; `CHROME=/path` to pick a browser; screenshots land in `tests/shots/`)
 
 ## Rules for events and experiments
 - Random events only count down and fire during live play. Time with the app closed never builds up an event, and a pending one drifts away (no penalty) on its own.
@@ -48,6 +48,7 @@ Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `G
 - Saves: schema v4 adds `pin` (`null`, `{k:'ring'}`, `{k:'micro',id}` or `{k:'op',id}`) and `set` (haptics, hold, lite, fmt, qty, fold). `migrate()` fills and repairs both; a pin that is no longer doable is dropped.
 
 ## Version history
+- **0.3.2** trip rewards shown up front: the plan card lists the expected supplies, exotic and research for the chosen destination and lead (ranges, with the exotic chance on Debris), what scales it (crew loot bonus, Skirt Charts, exotic perks) and what a failed trip pays (about 35%). Each destination chip shows its range too. New `E.tripLoot()`, `tests/unit_v032.js` checks the shown ranges against 400 real trips per destination and lead. No save change (still schema v4). Backup of the previous version: branch `backup-v0.3.1`.
 - **0.3.1** quality of life: press-and-hold buying, buy x1/x10/Max, Tune all affordable, pinned goal, quiet ready dot, haptic tick, collapsible sections, away note lists what you can afford, settings in More. Schema v4 (`pin`, `set`), real v0.3.0 save fixture, `tests/unit_v031.js`, `tests/browser_v031.py`. No new game content, pacing unchanged. Backup of the previous version: branch `backup-v0.3.0`.
 - **0.3.0** the long game: Deep tab with the Ring Observatory (endless tiers, scene rings, micro-upgrades) and Open Problems (branching, exclusive choices, perks, Faculty lines, endless frontier), Next up button, stats page, schema v3 (`obs`, `op`, `flags.deep`), quiet update note instead of a popup, `tests/pace.js`, real v0.2.0 save fixture. Backup of the previous version: branch `backup-v0.2.0`.
 - **0.2.0** living scene (bent light, Doppler disk, station modules, probe trails and tethers, reddening stranded dots, sparks, cats in a window), random events with choices and diary reactions, Faculty experiments with five new bigger upgrades, `migrate()` extended (schema v2, storage key unchanged), service worker now installs with `cache: 'reload'` so an update can never mix old and new files.

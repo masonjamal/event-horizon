@@ -98,6 +98,13 @@
     return true;
   }
   function gearSel() { return { tether: sel.tether, shield: sel.shield }; }
+  function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
+  function lootText(l) {
+    var o = [rng2(l.sup) + ' supplies'];
+    if (l.exo) o.push((l.exo.chance < 1 ? rng2([l.exo.min, l.exo.max]) + ' exotic (' + Math.round(l.exo.chance * 100) + '% chance)' : rng2([l.exo.min, l.exo.max]) + ' exotic'));
+    if (l.res) o.push(rng2(l.res) + ' research');
+    return o.join(' \u00b7 ');
+  }
   function riskText(r) { return pct(r) + ' risk'; }
   function bindText(key) {
     var p = key.split(':'), r = E.rates(S), i;
@@ -142,6 +149,8 @@
       case 'mcost': return 'Tune \u00b7 ' + costStr(E.microCost(S, +p[1]));
       case 'tuneall': var tn = tuneCount(); return tn + ' tune-up' + (tn === 1 ? '' : 's');
       case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
+      case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead));
+      case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
       case 'catch': return '';
     }
     return '';
@@ -454,7 +463,7 @@
     h += '<div class="small muted">Destination</div><div class="chips">';
     E.DEST_IDS.forEach(function (id) {
       var d = E.DESTS[id], un = E.destUnlocked(S, id);
-      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small></button>';
+      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small>' + lootText(E.tripLoot(S, id, sel.lead)) + '</small>' : '') + '</button>';
     });
     h += '</div>';
     var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
@@ -466,7 +475,7 @@
     h += '<div class="small muted" style="margin-top:12px">Gear</div><div class="chips">' +
       '<button class="pick' + (sel.tether ? ' on' : '') + '" data-act="gear" data-id="tether">' + E.GEAR.tether.name + '<small>' + costStr(E.GEAR.tether.cost) + ' \u00b7 -10% risk</small></button>' +
       '<button class="pick' + (sel.shield ? ' on' : '') + '" data-act="gear" data-id="shield">' + E.GEAR.shield.name + '<small>' + costStr(E.GEAR.shield.cost) + ' \u00b7 -8% risk</small></button></div>';
-    h += '<div class="small" style="margin-top:12px" data-bind="trip"></div>';
+    h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button></div>';

@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 4;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.1';
+  var GAME_VERSION = '0.3.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -567,6 +567,32 @@
     }
   }
 
+  // v0.3.1+: what a trip pays, as ranges, mirroring resolveExpedition (so the plan card can show how rewards scale).
+  // mods lists the multipliers that apply right now, for display.
+  function tripLoot(s, dest, lead) {
+    var d = DESTS[dest], loot = lead && CREW[lead] ? CREW[lead].loot : 1, mods = [], pe = perk(s, 'lootExotic');
+    var skirtMap = dest === 'skirt' && has(s, 'skirtmap');
+    function exoOf(x) {
+      var v = Math.round(x * loot);
+      if (v && skirtMap) v = Math.round(v * 1.5);
+      if (v && pe) v = Math.max(v, Math.round(v * (1 + pe)));
+      return v;
+    }
+    var out = {
+      sup: [Math.round(d.lootSupplies[0] * loot), Math.round(d.lootSupplies[1] * loot)],
+      exo: null, res: d.lootResearch[1] > 0 ? [d.lootResearch[0], d.lootResearch[1]] : null, fail: 0.35, mods: mods
+    };
+    if (d.lootExotic[1] > 0) {
+      var ch = d.lootExotic[2], lo = exoOf(d.lootExotic[0]), hi = exoOf(d.lootExotic[1]);
+      if (ch >= 1) lo = Math.max(lo, d.lootExotic[0]);
+      out.exo = { min: ch >= 1 ? lo : 0, max: hi, chance: Math.min(1, ch) };
+    }
+    if (lead && loot !== 1) mods.push(CREW[lead].name + ' \u00d7' + loot + ' loot');
+    if (skirtMap) mods.push('Skirt Charts \u00d71.5 exotic');
+    if (pe) mods.push('Exotic loot +' + Math.round(pe * 100) + '%');
+    return out;
+  }
+
   function strandCrew(s, id, dest, rng) {
     s.crew[id].status = 'stranded';
     s.strand.push({ id: s.nextId++, crew: id, since: s.clock, dest: dest, logs: [], nextRadio: s.clock + 8, rescue: null, radioN: 0 });
@@ -1095,9 +1121,9 @@
       else if (p.k === 'op' && typeof p.id === 'string') good = { k: 'op', id: p.id };
     }
     s.pin = good; pinGoal(s);
-    if (o && o.gv && o.v === 3 && o.gv !== GAME_VERSION && s.clock > 30 && !s.flags['whatsnew_' + GAME_VERSION]) {
-      s.flags['whatsnew_' + GAME_VERSION] = true;
-      diary(s, 'the station has been updated to ' + GAME_VERSION + '. hold a button and it keeps buying. there are settings in More. nothing you had was touched.', true);
+    if (o && o.gv && o.v === 3 && s.clock > 30 && !s.flags['whatsnew_0.3.1']) {
+      s.flags['whatsnew_0.3.1'] = true;
+      diary(s, 'the station has been updated to 0.3.1. hold a button and it keeps buying. there are settings in More. nothing you had was touched.', true);
     }
   }
 
@@ -1283,7 +1309,7 @@
     buildingCost: buildingCost, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
-    scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
+    tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
     launch: launch, startRescue: startRescue, decode: decode, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,

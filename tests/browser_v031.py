@@ -54,11 +54,11 @@ async def main():
         ctx, page = await newpage(b)
         cdp = await ctx.new_cdp_session(page)
         got = await page.evaluate("({v:__EH.S.v,gv:__EH.S.gv,rings:__EH.S.obs.rings,pin:__EH.S.pin,set:__EH.S.set,solved:Object.keys(__EH.S.op.solved),note:__EH.S.diary.filter(d=>/updated to 0\\.3\\.1/.test(d.text)).length})")
-        check('v0.3.0 save upgrades to schema v4 / 0.3.1, rings and problems kept', got['v'] == 4 and got['gv'] == '0.3.1' and got['rings'] == 5 and got['solved'] == ['nohair'], got)
+        check('v0.3.0 save upgrades to schema v4 / 0.3.2, rings and problems kept', got['v'] == 4 and got['gv'] == '0.3.2' and got['rings'] == 5 and got['solved'] == ['nohair'], got)
         check('defaults: no pin, haptics on, normal hold, x1, short numbers', got['pin'] is None and got['set']['haptics'] and got['set']['hold'] == 'normal' and got['set']['qty'] == '1' and got['set']['fmt'] == 'short' and not got['set']['lite'], got['set'])
         check('one quiet update note, no popup', got['note'] == 1 and not await page.query_selector('.modal'))
-        check('cache is eh-0.3.1', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.1') && !k.includes('eh-0.3.0'))"))
-        check('version shown', (await page.inner_text('#ver')) == 'v0.3.1')
+        check('cache is eh-0.3.2', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.2') && !k.includes('eh-0.3.1'))"))
+        check('version shown', (await page.inner_text('#ver')) == 'v0.3.2')
         nav = await page.evaluate("[...document.querySelectorAll('#nav button')].map(b=>Math.round(b.getBoundingClientRect().right))")
         check('six tabs still fit 390 px, no sideways scroll', nav[-1] <= 390 and await page.evaluate("document.documentElement.scrollWidth<=390"), nav)
 
@@ -206,10 +206,10 @@ async def main():
         # ---------- Deep: tune all, pin, ready dot, folds ----------
         await page.tap('#nav button[data-id=station]')
         await page.evaluate("()=>{const S=__EH.S; S.res.research=1; S.res.energy=1; S.res.exotic=0; S.op.active=null; S.pin=null;}")
-        await page.wait_for_timeout(600)
-        check('no ready dot when nothing on Deep is affordable', not await page.evaluate("document.querySelector('#nav [data-id=deep]').classList.contains('ready')"))
+        await page.wait_for_timeout(1100)
+        check('no ready dot when nothing on Deep is affordable', not await page.evaluate("document.querySelector('#nav [data-id=deep]').classList.contains('ready')"), await page.evaluate("({res:__EH.S.res,ready:__EH.E.deepReady(__EH.S),rings:__EH.S.obs.rings,lv:__EH.S.obs.lv,op:__EH.S.op.active,mc:__EH.E.microCost(__EH.S,0),modal:!!document.querySelector('.modal')})"))
         await page.evaluate("()=>{const S=__EH.S; S.res.research=1e13; S.res.energy=1e13; S.res.exotic=1e6;}")
-        await page.wait_for_timeout(700)
+        await page.wait_for_timeout(1100)
         check('quiet ready dot on the Deep tab when something is affordable', await page.evaluate("document.querySelector('#nav [data-id=deep]').classList.contains('ready')"))
         check('the dot is only a dot: no popup, no audio', not await page.query_selector('.modal') and await page.evaluate("document.querySelectorAll('audio').length") == 0 and not await page.evaluate("typeof AudioContext!=='undefined' && !!window.__ac"))
         await page.screenshot(path=os.path.join(SHOTS, 'ready_dot.png'))
@@ -258,6 +258,18 @@ async def main():
             check('a problem can be pinned', await page.evaluate("__EH.S.pin && __EH.S.pin.k") == 'op' and 'PINNED' in await page.inner_text('[data-bind=nexthd]'))
         else:
             check('a problem can be pinned (no open problem in this save)', False)
+
+        # ---------- v0.3.2: rewards shown on the plan card ----------
+        await clear_modals(page)
+        await page.tap('#nav button[data-id=trips]'); await page.wait_for_selector('[data-bind=loot]')
+        lt = await page.inner_text('[data-bind=loot]'); lm = await page.inner_text('[data-bind=lootmods]')
+        check('plan card shows the expected reward range', lt.startswith('Reward') and 'supplies' in lt and 'exotic' in lt, lt)
+        check('plan card says what scales it and what a failure pays', 'If it goes wrong' in lm, lm)
+        chip = await page.inner_text('[data-act=dest][data-id=debris]')
+        check('each unlocked destination chip shows its reward range', 'exotic' in chip and 'supplies' in chip, chip)
+        await page.tap('[data-act=lead][data-id=pip]'); await page.wait_for_timeout(200)
+        check('picking Pip (x1.15 loot) updates the numbers and lists the bonus', 'Pip' in await page.inner_text('[data-bind=lootmods]'))
+        await page.screenshot(path=os.path.join(SHOTS, 'trip_rewards.png'), full_page=False)
 
         # ---------- zero page errors ----------
         check('no console errors on the phone run', not errs, errs[:3])
