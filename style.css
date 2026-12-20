@@ -131,4 +131,36 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
   .col > h2:first-child { margin-top: 4px; }
   #toast { bottom: 24px; }
 }
-@media (min-width: 1000px) and (min-width: 1500px) { body { font-size: 17px; } .small { font-size: 14px; } }
+/* denser on big monitors: smaller text and boxes, more fits on screen (a 2K monitor shows the same layout "zoomed out") */
+@media (min-width: 1700px) { body { zoom: .9; } #app { height: calc(100dvh / .9); } }
+@media (min-width: 2200px) { body { zoom: .78; } #app { height: calc(100dvh / .78); } }
+
+/* telemetry card (PC layout only) */
+.telem { padding: 10px 12px; background: linear-gradient(180deg, #0f0d19, var(--panel)); }
+.telem .trow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.telem .trow.g { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.tcell small, .gauge small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.tcell b { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--good); display: block; min-height: 1.4em; }
+.spark { width: 100%; height: 44px; display: block; margin-top: 2px; background: repeating-linear-gradient(0deg, transparent 0 10px, #1c1830 10px 11px), repeating-linear-gradient(90deg, transparent 0 24px, #1c1830 24px 25px); border: 1px solid var(--line); border-radius: 6px; }
+.spark .sl { fill: none; stroke: var(--accent2); stroke-width: 1.6; vector-effect: non-scaling-stroke; } .spark .sa { fill: rgba(139, 123, 255, .14); stroke: none; } .spark .sd { fill: var(--accent); }
+.gauge { text-align: center; } .gauge svg { width: 100%; max-width: 120px; height: auto; display: block; margin: 0 auto; }
+.gauge .gb { fill: none; stroke: #1c1830; stroke-width: 6; stroke-linecap: round; } .gauge .gf { fill: none; stroke: var(--accent2); stroke-width: 6; stroke-linecap: round; transition: stroke-dasharray .4s; }
+.gauge .gn { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; transition: transform .4s; }
+.gauge b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; margin-top: -4px; }
+.tfoot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+
+/* intro animation: plays once on open, ~2 s, never blocks taps, off for reduced motion or ?nointro */
+#intro { position: fixed; inset: 0; z-index: 90; background: radial-gradient(circle at 50% 45%, #120b1c, #05040a 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; animation: introout .55s ease 1.65s forwards; }
+#intro svg { width: min(46vw, 300px); height: auto; overflow: visible; }
+#intro ellipse { fill: none; stroke-width: 1.6; } #intro .r1 { stroke: #8b7bff; } #intro .r2 { stroke: #ff9d3d; } #intro .r3 { stroke: #ffd166; }
+#intro .ir, #intro .core, #intro .halo { transform-box: fill-box; transform-origin: center; }
+#intro .ir { transform: rotate(-14deg); animation: introspin 1.9s ease-out both; }
+#intro .core { fill: #000; stroke: #ff9d3d; stroke-width: 1.4; animation: introcore 1.9s ease-out both; } #intro .halo { fill: none; stroke: rgba(255, 157, 61, .35); stroke-width: 6; filter: blur(3px); animation: introcore 1.9s ease-out both; }
+.it { margin-top: 18px; letter-spacing: .34em; font-weight: 650; color: var(--accent); font-size: clamp(16px, 2.4vw, 26px); animation: introtxt 1.5s ease .25s both; }
+.is { margin-top: 8px; color: var(--muted); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; animation: introtxt 1.3s ease .7s both; }
+@keyframes introspin { from { transform: rotate(-14deg) scale(.2); opacity: 0; } 35% { opacity: 1; } to { transform: rotate(-14deg) scale(1); opacity: 1; } }
+@keyframes introcore { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: scale(1); } }
+@keyframes introtxt { from { opacity: 0; letter-spacing: .7em; } to { opacity: 1; } }
+@keyframes introout { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { #intro { display: none; } }
+body.nointro #intro { display: none; }

@@ -25,7 +25,7 @@ async def newpage(b, mobile, fixture):
     page = await ctx.new_page()
     page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
-    await page.goto(url); await page.wait_for_selector('#panel *')
+    await page.goto(url + '?nointro'); await page.wait_for_selector('#panel *, #colL *')
     return ctx, page
 
 async def clear_modals(page):
@@ -33,7 +33,11 @@ async def clear_modals(page):
         if not await page.query_selector('.modal [data-act=ok]'): return
         await page.click('.modal [data-act=ok]'); await page.wait_for_timeout(150)
 async def more(page):
-    await clear_modals(page); await page.click('#nav button[data-id=more]'); await page.wait_for_selector('text=Cloud sync')
+    await clear_modals(page)
+    if await page.is_visible('#nav'): await tomore(page)
+    await page.wait_for_selector('text=Cloud sync')
+async def tomore(page):
+    if await page.is_visible('#nav'): await page.click('#nav button[data-id=more]')
 async def wait_for(page, expr, ms=6000):
     t0 = time.time()
     while (time.time() - t0) * 1000 < ms:
@@ -82,7 +86,7 @@ async def main():
         # ---------- desktop plays, phone catches up on open ----------
         await dk.evaluate("()=>{__EH.S.total.energy+=5e9; __EH.S.total.research+=1e9; __EH.E.buildRing(Object.assign(__EH.S,{res:Object.assign(__EH.S.res,{research:1e12,exotic:1e5})}));}")
         rings_d = await dk.evaluate("__EH.S.obs.rings")
-        await dk.click('#nav button[data-id=more]'); await dk.click('[data-act=sysync]')
+        await tomore(dk); await dk.click('[data-act=sysync]')
         check('desktop Sync now pushes', await wait_for(dk, "__EH.sy.cfg().rev >= 2"))
         await ph.reload(); await ph.wait_for_selector('#panel *')
         check('phone opens later and picks up the desktop progress', await wait_for(ph, f"__EH.S.obs.rings === {rings_d}"), (rings_d, await ph.evaluate("__EH.S.obs.rings")))
@@ -102,7 +106,7 @@ async def main():
         await ph.tap('[data-act=sysync]')
         check('back online: the phone takes the save with more progress', await wait_for(ph, f"Math.abs(__EH.S.total.energy - {desk_total}) < 1e6"))
         await more(ph)
-        txt = await ph.inner_text('#panel')
+        txt = await ph.evaluate("document.body.classList.contains('wide')?document.getElementById('colR').innerText:document.getElementById('panel').innerText")
         check('More says the other save is kept and offers a swap', 'is kept' in txt and bool(await ph.query_selector('[data-act=syswap]')))
         tot = await ph.evaluate("__EH.S.total.energy")
         await ph.tap('[data-act=syswap]'); await ph.wait_for_timeout(500)

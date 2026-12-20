@@ -197,6 +197,9 @@
       case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
       case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead));
       case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
+      case 'clk': return 'SYS T+ ' + fmtTime(S.clock);
+      case 'yieldl': return 'yield ' + '\u00d7' + r.yield.toFixed(2);
+      case 'stressl': return 'hull ' + (S.breach ? 'BREACH' : (r.drain > 0 ? '-' + (r.drain * 60).toFixed(2) + '/min' : 'steady')) + ' \u00b7 repair +' + (r.repair * 60).toFixed(1) + '/min';
       case 'syncst': return syncStatus();
       case 'catch': return '';
     }
@@ -219,6 +222,54 @@
     }
     return 0;
   }
+  // ---------- v0.3.5: telemetry (PC layout only): live production sparklines and gauges. History lives in memory only, never in the save. ----------
+  var hist = { n: 0, last: 0, energy: [], research: [], supplies: [] }, HMAX = 120, drawnN = -1;
+  function sampleHist(force) {
+    var now = Date.now();
+    if (!force && now - hist.last < 5000) return;
+    hist.last = now; hist.n++;
+    var r = E.rates(S);
+    ['energy', 'research', 'supplies'].forEach(function (k) { hist[k].push(+r[k] || 0); if (hist[k].length > HMAX) hist[k].shift(); });
+  }
+  var ARC = Math.PI * 30;
+  function gaugeVal(k) {
+    var r = E.rates(S);
+    if (k === 'hull') return S.hull / 100;
+    if (k === 'orbit') return (30 - r.radius) / (30 - 1.7);
+    return (r.dil - 1) / 0.6;      // dilation
+  }
+  function drawTelem() {
+    var i, n = document.querySelectorAll('[data-spark]');
+    if (n.length && drawnN !== hist.n) {
+      drawnN = hist.n;
+      for (i = 0; i < n.length; i++) {
+        var a = hist[n[i].getAttribute('data-spark')] || [], mx = 0, j, pts = [];
+        for (j = 0; j < a.length; j++) if (a[j] > mx) mx = a[j];
+        if (a.length < 2) a = [a[0] || 0, a[0] || 0];
+        mx = mx || 1;
+        for (j = 0; j < a.length; j++) pts.push((j / (a.length - 1) * 200).toFixed(1) + ',' + (36 - a[j] / mx * 32).toFixed(1));
+        var line = pts.join(' ');
+        n[i].innerHTML = '<polygon class="sa" points="0,38 ' + line + ' 200,38"/><polyline class="sl" points="' + line + '"/><circle class="sd" cx="200" cy="' + pts[pts.length - 1].split(',')[1] + '" r="2.4"/>';
+      }
+    }
+    n = document.querySelectorAll('[data-gauge]');
+    for (i = 0; i < n.length; i++) {
+      var v = Math.max(0, Math.min(1, gaugeVal(n[i].getAttribute('data-gauge'))));
+      var arc = n[i].querySelector('.gf'); if (arc) arc.setAttribute('stroke-dasharray', (v * ARC).toFixed(1) + ' ' + ARC.toFixed(1));
+      var nd = n[i].querySelector('.gn'); if (nd) nd.setAttribute('transform', 'rotate(' + (-90 + v * 180).toFixed(1) + ' 40 44)');
+    }
+  }
+  function pTelemetry() {
+    function cell(k, lab) { return '<div class="tcell"><small>' + lab + '</small><b data-bind="rate:' + k + '"></b><svg class="spark" data-spark="' + k + '" viewBox="0 0 200 40" preserveAspectRatio="none"></svg></div>'; }
+    function gauge(k, lab, bind) {
+      return '<div class="gauge"><svg data-gauge="' + k + '" viewBox="0 0 80 50"><path class="gb" d="M10 44 A30 30 0 0 1 70 44"/><path class="gf" d="M10 44 A30 30 0 0 1 70 44" stroke-dasharray="0 ' + ARC.toFixed(1) + '"/><line class="gn" x1="40" y1="44" x2="40" y2="22" transform="rotate(-90 40 44)"/></svg><b data-bind="' + bind + '"></b><small>' + lab + '</small></div>';
+    }
+    return '<h2>Telemetry <span class="muted small" style="letter-spacing:.04em;text-transform:none" data-bind="clk"></span></h2><div class="card telem">' +
+      '<div class="trow">' + cell('energy', 'Energy / s') + cell('research', 'Research / s') + cell('supplies', 'Supplies / s') + '</div>' +
+      '<div class="trow g">' + gauge('hull', 'Hull', 'hull') + gauge('orbit', 'Orbit', 'r') + gauge('dil', 'Time dilation', 'dil') + '</div>' +
+      '<div class="muted small tfoot"><span data-bind="yieldl"></span><span data-bind="stressl"></span></div></div>';
+  }
+
   function refresh() {
     var i, n;
     n = document.querySelectorAll('[data-bind]');
@@ -236,6 +287,7 @@
     for (i = 0; i < n.length; i++) { var ok = can(n[i].getAttribute('data-can')); if (n[i].disabled === ok) n[i].disabled = !ok; }
     var dn = document.querySelector('#nav [data-id="deep"]');      // quiet ready dot: something on Deep is affordable (no popup, no sound)
     if (dn) { var rd = tab !== 'deep' && deepReadyCached(); if (dn.classList.contains('ready') !== rd) dn.classList.toggle('ready', rd); }
+    drawTelem();
   }
   var rdCache = { t: 0, v: false }, tuneCache = { t: 0, v: 0 };
   function deepReadyCached() { var now = Date.now(); if (now - rdCache.t > 400) rdCache = { t: now, v: !!(S.flags.deep && E.deepReady(S)) }; return rdCache.v; }
@@ -608,11 +660,25 @@
   function isWide() { return !!(mq && mq.matches); }
   function wideCols() {
     var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
-    var M = (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
+    var M = pTelemetry() + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
     var R = tab === 'stats' ? pStats() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
   }
+  function keepFields() {            // typed text in the sync / import boxes survives a re-render
+    var kept = {}, f = document.querySelectorAll('input[id], textarea[id]'), i;
+    for (i = 0; i < f.length; i++) kept[f[i].id] = { v: f[i].value, focus: document.activeElement === f[i], a: f[i].selectionStart, b: f[i].selectionEnd };
+    return kept;
+  }
+  function restoreFields(kept) {
+    for (var id in kept) {
+      var e = document.getElementById(id);
+      if (!e || e.readOnly || id === 'exp') continue;
+      if (e.value !== kept[id].v) e.value = kept[id].v;
+      if (kept[id].focus) { try { e.focus(); e.setSelectionRange(kept[id].a, kept[id].b); } catch (x) {} }
+    }
+  }
   function render() {
+    var kept = keepFields();
     renderNav();
     var wide = isWide();
     document.body.classList.toggle('wide', wide);
@@ -629,6 +695,8 @@
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
     $('modal-root').innerHTML = modalHtml();
+    drawnN = -1;
+    restoreFields(kept);
     refresh();
     lastSig = sigNow();
   }
@@ -784,6 +852,7 @@
     lastPend = pend;
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
+    sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
     if (!hold && sigNow() !== lastSig) render(); else refresh();
@@ -810,10 +879,12 @@
           getState: function () { return S; }, adopt: adoptCloud });
       }
     } catch (e) { sy = null; }
+    sampleHist(true);
     render();
     save(true);
     if (sy && sy.cfg()) sy.sync('open').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
     if (mq) { var onMq = function () { stopHold(); lastSig = ''; render(); }; if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq); }
+    var intro = document.getElementById('intro'); if (intro) setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 2600);
     setInterval(tick, 250);
     scene.start();
     document.addEventListener('visibilitychange', function () {

@@ -12,7 +12,7 @@ errs = []; fails = []
 def check(name, cond, extra=''):
     print(('PASS ' if cond else 'FAIL ') + name + (' ' + str(extra) if extra != '' else ''))
     if not cond: fails.append(name)
-url = f'http://localhost:{PORT}/index.html'
+url = f'http://localhost:{PORT}/index.html?nointro'
 FIX = open(os.path.join(HERE, 'fixtures', 'save-v0.3.0.json'), encoding='utf8').read()
 SEED = "if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');var o=JSON.parse(" + json.dumps(FIX) + ");o.wall=Date.now()-20000;localStorage.setItem('eh_save_v1',JSON.stringify(o));}"
 
@@ -36,7 +36,7 @@ async def main():
         launch = {'args': ['--no-sandbox']}
         if os.environ.get('CHROME'): launch['executable_path'] = os.environ['CHROME']
         b = await p.chromium.launch(**launch)
-        for (w, h) in [(1280, 720), (1920, 1080)]:
+        for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440)]:
             tag = f'{w}x{h}: '
             ctx, page = await newpage(b, w, h); await clear_modals(page); await page.wait_for_timeout(400)
             check(tag + 'three columns visible', all([await vis(page, '#colL'), await vis(page, '#colM'), await vis(page, '#colR')]))
@@ -86,8 +86,27 @@ async def main():
                 await page.set_viewport_size({'width': 1280, 'height': 720}); await page.wait_for_timeout(700)
                 check(tag + 'resize back to wide: columns refill, nav hidden', await vis(page, '#colL') and not await vis(page, '#nav') and bool(await page.query_selector('#colL .scoop')))
             else:
-                await page.screenshot(path=os.path.join(SHOTS, 'wide-1920.png'))
+                await page.screenshot(path=os.path.join(SHOTS, f'wide-{w}.png'))
+            if h == 1440:
+                fs = await page.evaluate("parseFloat(getComputedStyle(document.querySelector('.card b')||document.body).fontSize)*(parseFloat(getComputedStyle(document.body).zoom)||1)")
+                check(tag + 'denser on a 2K monitor (text renders smaller than 16px)', fs < 15.5, fs)
+                check(tag + 'whole thing still fits the window (no page scroll)', await page.evaluate("document.documentElement.scrollHeight<=innerHeight+2"))
+            await page.wait_for_timeout(300)
+            check(tag + 'telemetry card: sparklines drawn, gauges set, clock shown', await page.evaluate("(()=>{const sp=[...document.querySelectorAll('#colM [data-spark]')];const g=[...document.querySelectorAll('#colM [data-gauge] .gf')];return sp.length===3&&sp.every(e=>e.querySelector('polyline'))&&g.length===3&&g.every(e=>/^[0-9.]+ /.test(e.getAttribute('stroke-dasharray')))&&/SYS T\\+/.test(document.getElementById('colM').innerText)})()"))
             await ctx.close()
+        # intro animation: plays on open, never blocks taps, goes away by itself; off for reduced motion
+        ctx = await b.new_context(viewport={'width': 1280, 'height': 720}); page = await ctx.new_page()
+        page.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
+        await page.goto(url.replace('?nointro', '')); await page.wait_for_selector('#colL .scoop'); await page.wait_for_timeout(500)
+        check('intro plays on open and does not block taps', await page.evaluate("!!document.getElementById('intro') && getComputedStyle(document.getElementById('intro')).display!=='none' && (()=>{const r=document.querySelector('.scoop').getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2).closest('.scoop')!==null})()"))
+        await page.screenshot(path=os.path.join(SHOTS, 'intro.png'))
+        await page.wait_for_timeout(3000)
+        check('intro removes itself', not await page.query_selector('#intro'))
+        await ctx.close()
+        ctx = await b.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce'); page = await ctx.new_page()
+        await page.goto(url.replace('?nointro', '')); await page.wait_for_selector('#panel *')
+        check('reduced motion: no intro shown', await page.evaluate("getComputedStyle(document.getElementById('intro')).display==='none'"))
+        await ctx.close()
         # a fresh game (no deep yet) on a wide window: no empty Deep header, locked trips message
         ctx = await b.new_context(viewport={'width': 1280, 'height': 720}); page = await ctx.new_page()
         page.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
