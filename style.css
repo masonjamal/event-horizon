@@ -123,7 +123,7 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
     grid-template-areas: "top top top" "res res res" "L scene R" "L ev R" "L M R"; }
   #top { grid-area: top; } #res { grid-area: res; margin: 4px 0 8px; position: static; background: none; padding: 0; }
   #res { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } .chip { padding: 8px 12px; } .chip b { font-size: 20px; } .chip small, .chip i { font-size: 12px; }
-  #scene { grid-area: scene; height: clamp(220px, 34vh, 460px); }
+  #stage { grid-area: scene; } #scene { height: clamp(220px, 34vh, 460px); }
   #evbar { grid-area: ev; margin: 8px 0 0; }
   #panel, #nav { display: none; }
   .col { display: block; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 24px 0; scrollbar-width: thin; scrollbar-color: #2a2540 transparent; }
@@ -164,3 +164,17 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 @keyframes introout { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { #intro { display: none; } }
 body.nointro #intro { display: none; }
+
+/* v0.3.6: milestone flashes. A short banner and a soft glow around the scene; they fade by themselves, never take taps, never block. */
+#stage { position: relative; }
+#glow { position: absolute; inset: 0; border-radius: 14px; pointer-events: none; opacity: 0; box-shadow: inset 0 0 34px 3px var(--gc, rgba(255, 157, 61, .55)), 0 0 18px 1px var(--gc, rgba(255, 157, 61, .3)); }
+#flash { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); pointer-events: none; opacity: 0; text-align: center;
+  font-size: 12px; letter-spacing: .06em; padding: 4px 12px; border-radius: 999px; background: rgba(18, 16, 28, .82); border: 1px solid var(--fc, var(--accent)); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#glow.go { animation: ehglow2 2.8s ease-out 1; }
+#flash.go { animation: ehbanner 3.6s ease-out 1; }
+@keyframes ehglow2 { 0% { opacity: 0; } 14% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ehbanner { 0% { opacity: 0; transform: translate(-50%, -4px); } 10% { opacity: 1; transform: translate(-50%, 0); } 78% { opacity: 1; } 100% { opacity: 0; } }
+/* reduced motion (or the calm-scene setting): no glow, no movement, just a plain quiet line that shows for a few seconds */
+#flash.plain { animation: none; transform: translateX(-50%); background: none; border: 0; opacity: .85; color: var(--muted); }
+#glow.plain { display: none; }
+@media (prefers-reduced-motion: reduce) { #glow { display: none; } #flash.go { animation: none; opacity: .85; transform: translateX(-50%); background: none; border: 0; color: var(--muted); } }

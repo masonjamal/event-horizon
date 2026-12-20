@@ -41,6 +41,12 @@
     var trails = {}, dots = {}, sparks = [], pops = [], seen = null, win = { x: 0, y: 0, w: 0, h: 0 };
     var clockRef = { clock: -1, at: 0 };
     var seenRings = -1, seenLv = [], ringPops = [], beadT = 0;
+    // v0.3.6 overlays (wide layout only): orbit radius rings with labels (painted once into the static layer), a time-dilation readout
+    // by the station and a thin trajectory line for each trip out (per frame, a handful of strokes).
+    var wq = root.matchMedia ? root.matchMedia('(min-width: 1000px)') : null, wide = !!(wq && wq.matches);
+    var OV_R = [1.7, 3.2, 6.5, 12, 19, 30], DEST_TAG = { debris: 'Debris', ring: 'Photon Ring', skirt: 'The Skirt' };
+    var dilTxt = '', dilFor = -1;
+    function orbitX(r) { var t = clamp((r - 1.7) / (30 - 1.7), 0, 1); return Math.max(HR * 2, HR * 2 + t * (W * 0.5 - HR * 2 - 40)); }
 
     function resize() {
       dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -84,7 +90,7 @@
       }
     }
     function paintBg(S) {
-      var key = W + 'x' + H + '@' + dpr + '|' + ringKey(S);
+      var key = W + 'x' + H + '@' + dpr + '|' + ringKey(S) + '|' + (wide ? 'w' : 'n');
       if (bg && key === bgKey) return;
       bgKey = key;
       bg = document.createElement('canvas'); bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
@@ -92,6 +98,11 @@
       var mx = W / 2, my = H / 2, i;
       c.fillStyle = '#04030a'; c.fillRect(0, 0, W, H);
       for (i = 0; i < 46; i++) { c.fillStyle = 'rgba(255,255,255,' + (0.12 + (i % 5) * 0.06) + ')'; c.fillRect((i * 83.1) % W, (i * 41.9) % H, i % 7 === 0 ? 1.8 : 1.1, i % 7 === 0 ? 1.8 : 1.1); }
+      if (wide) {                                   // orbit radius rings: faint dashed lines, one per marker radius (Rs = horizon radius)
+        c.save(); c.setLineDash([2, 5]); c.lineWidth = 1; c.strokeStyle = 'rgba(141,135,168,0.2)';
+        for (i = 0; i < OV_R.length; i++) { var ox0 = orbitX(OV_R[i]); c.beginPath(); c.ellipse(mx, my, ox0, ox0 * 0.28, 0, 0, TAU); c.stroke(); }
+        c.restore();
+      }
       var g = c.createRadialGradient(mx, my, HR * 0.9, mx, my, HR * 4.4);
       g.addColorStop(0, 'rgba(255,170,70,0.5)'); g.addColorStop(0.4, 'rgba(255,120,40,0.16)'); g.addColorStop(1, 'rgba(255,100,30,0)');
       c.fillStyle = g; c.beginPath(); c.arc(mx, my, HR * 4.4, 0, TAU); c.fill();
@@ -123,6 +134,12 @@
       c.fillStyle = '#2a2142'; c.fillRect(wx, wy + wh - 6, ww, 6);                 // sill
       c.restore();
       c.strokeStyle = 'rgba(139,123,255,0.75)'; c.lineWidth = 2; rrect(c, wx, wy, ww, wh, 7); c.stroke();
+      if (wide) {
+        c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillStyle = 'rgba(160,154,190,0.62)';
+        var lastLx = 1e9;                                     // outermost first; skip a label that would sit on top of the one outside it
+        for (i = OV_R.length - 1; i >= 0; i--) { var lx = Math.min(mx + orbitX(OV_R[i]), W - 14); if (lastLx - lx < 34) continue; lastLx = lx; c.fillText(OV_R[i] + ' Rs', lx, my - 2); }
+        c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+      }
     }
 
     // ---------- moving parts ----------
@@ -272,6 +289,17 @@
         c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 0.8; c.beginPath(); c.arc(dx, dy, 2.9, 0, TAU); c.stroke();
       });
 
+      // v0.3.6 (wide only): a thin line from the station to the farthest point of each trip out, with a tiny end mark and the destination's name
+      if (wide && S.expeds.length) {
+        c.save(); c.lineWidth = 1; c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
+        S.expeds.forEach(function (e) {
+          var rch = REACH[e.dest] || 0.6, ex = sx + (mx - sx) * rch, ey = sy + (my - sy) * rch;
+          c.strokeStyle = 'rgba(255,209,102,0.3)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
+          c.fillStyle = 'rgba(255,209,102,0.55)'; c.fillRect(ex - 1.5, ey - 1.5, 3, 3);
+          if (Math.hypot(ex - sx, ey - sy) > 56) { c.fillStyle = 'rgba(255,224,160,0.6)'; c.textAlign = ex > mx ? 'left' : 'right'; c.fillText(DEST_TAG[e.dest] || '', ex + (ex > mx ? 6 : -6), ey + (ey > my ? 8 : -8)); }
+        });
+        c.restore();
+      }
       // expeditions: probe, fading trail, and the tether line back to the station
       S.expeds.forEach(function (e) {
         var p = clamp((clock - e.start) / (e.end - e.start), 0, 1), key = 'e' + e.id; live[key] = 1;
@@ -303,6 +331,14 @@
       seen = cnt;
 
       drawStation(c, ts, sx, sy, behind, S);
+      if (wide) {                                                   // time-dilation readout next to the station (text rebuilt only when the orbit changes)
+        if (dilFor !== rr) { dilFor = rr; var dd = E.dilation(rr); dilTxt = 'dilation \u00d7' + dd.toFixed(dd < 10 ? 2 : 1); }
+        c.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
+        var tx = clamp(sx, 48, W - 48), ty = sy + (sy > my ? 14 : -14);     // centered on the station, on the side away from the hole (trips head toward it)
+        c.textAlign = 'center'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(4,3,10,0.85)'; c.strokeText(dilTxt, tx, ty);
+        c.fillStyle = 'rgba(127,240,255,0.85)'; c.fillText(dilTxt, tx, ty);
+        c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+      }
 
       // hull trouble: red glow and sparks (sparks only with motion on)
       var spawn = S.breach ? 14 : S.hull < 50 ? 3 : 0;
@@ -363,10 +399,14 @@
       if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) api.onCat();
     });
 
+    if (wq) {
+      var onWq = function () { wide = !!wq.matches; bgKey = ''; draw(performance.now()); };
+      if (wq.addEventListener) wq.addEventListener('change', onWq); else if (wq.addListener) wq.addListener(onWq);
+    }
     function setLite(v) { lite = !!v; calm(); draw(performance.now()); schedule(); }
 
     return { start: start, resize: resize, setLite: setLite, redraw: function () { draw(performance.now()); },
-             get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
+             get wide() { return wide; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }
 
   root.EHScene = { create: create };

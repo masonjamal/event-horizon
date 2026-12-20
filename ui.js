@@ -839,6 +839,43 @@
   document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('[data-hold]')) ev.preventDefault(); });   // no context menu from a long press
   document.addEventListener('selectstart', function (ev) { if (ev.target && ev.target.closest && ev.target.closest('[data-hold]')) ev.preventDefault(); });
 
+  // ---------- v0.3.6: milestone flashes ----------
+  // A ring built, a problem solved, a rescue done, the Deep opening or a new destination: a short banner plus a soft glow around the scene.
+  // Fades by itself, no tap, no popup. Reduced motion / calm scene: no glow, just a plain quiet line for a few seconds.
+  var mile = null, flashT = 0, GLOW = { ring: 'rgba(207,233,255,.5)', problem: 'rgba(139,123,255,.55)', rescue: 'rgba(95,211,154,.5)', unlock: 'rgba(255,157,61,.55)' };
+  var RGLOW = { all: 'rgba(207,233,255,.5)', energy: 'rgba(255,179,71,.55)', research: 'rgba(139,123,255,.55)', supplies: 'rgba(95,211,154,.5)' };
+  var rmq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function milePlain() { return !!((rmq && rmq.matches) || (S.set && S.set.lite)); }
+  function mileSnap() {
+    var d = {}; E.DEST_IDS.forEach(function (id) { d[id] = !!E.destUnlocked(S, id); });
+    var sv = []; for (var id in S.op.solved) if (S.op.solved[id]) sv.push(id);
+    return { S: S, rings: S.obs.rings, solved: sv, front: S.op.frontier, rescues: S.rescues, deep: !!S.flags.deep, dests: d };
+  }
+  function flash(kind, text, rk) {
+    var f = $('flash'), g = $('glow'); if (!f || !g) return;
+    var plain = milePlain();
+    clearTimeout(flashT);
+    f.className = ''; g.className = ''; void f.offsetWidth;          // restart the fade if one is still showing
+    f.textContent = text; f.style.setProperty('--fc', kind === 'ring' ? (RGLOW[rk] || GLOW.ring).replace(/,\.\d+\)/, ',1)') : GLOW[kind].replace(/,\.\d+\)/, ',1)'));
+    g.style.setProperty('--gc', kind === 'ring' ? (RGLOW[rk] || GLOW.ring) : GLOW[kind]);
+    if (plain) { f.className = 'plain'; f.style.opacity = '.85'; flashT = setTimeout(function () { f.className = ''; f.style.opacity = ''; f.textContent = ''; }, 4200); return; }
+    f.style.opacity = ''; f.className = 'go'; g.className = 'go';
+    flashT = setTimeout(function () { f.className = ''; g.className = ''; f.textContent = ''; }, 3800);
+  }
+  function milestones() {
+    var cur = mileSnap(), old = mile; mile = cur;
+    if (!old || old.S !== S || awayReport) return;                                    // first look, a replaced save (import, sync, reset) or time away: stay quiet
+    if (cur.rings < old.rings || cur.rescues < old.rescues) return;
+    var out = [], i, id;
+    if (cur.rings > old.rings) out.push({ k: 'ring', t: 'Ring ' + cur.rings + ' built', rk: E.ringKind(cur.rings - 1) });
+    for (i = 0; i < cur.solved.length; i++) if (old.solved.indexOf(cur.solved[i]) < 0) out.push({ k: 'problem', t: 'Solved: ' + (E.OP[cur.solved[i]] ? E.OP[cur.solved[i]].name : 'an open problem') });
+    if (cur.front > old.front) out.push({ k: 'problem', t: 'A new question answered' });
+    if (cur.rescues > old.rescues) out.push({ k: 'rescue', t: 'Rescue done. They are home.' });
+    if (cur.deep && !old.deep) out.push({ k: 'unlock', t: 'New tier open: the Deep' });
+    for (id in cur.dests) if (cur.dests[id] && !old.dests[id]) out.push({ k: 'unlock', t: 'New destination: ' + E.DESTS[id].name });
+    if (out.length) { var o = out[out.length - 1]; flash(o.k, out.length > 1 ? out[0].t + ' \u00b7 ' + o.t : o.t, o.rk); }
+  }
+
   // ---------- main loop ----------
   function tick() {
     var now = Date.now(), el = (now - S.wall) / 1000;
@@ -852,6 +889,7 @@
     lastPend = pend;
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
+    milestones();
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
@@ -872,6 +910,7 @@
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;
     lastDiary = S.diary[S.diary.length - 1];
+    mile = mileSnap();
     try {
       if (window.EHSync && window.crypto && window.crypto.subtle && window.fetch) {
         sy = window.EHSync.create({ E: E, now: Date.now, crypto: window.crypto, defaultUrl: SYNC_DEFAULT_URL, fetch: function (u, o) { return window.fetch(u, o); },

@@ -11,7 +11,7 @@ const raw = fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.3.0.json')
 const old = JSON.parse(raw);
 ck('fixture really is a v0.3.0 save', old.v === 3 && old.gv === '0.3.0' && !old.set && !('pin' in old) && old.obs.rings === 5 && old.op.active && old.op.solved.nohair);
 const m = E.deserialize(raw);
-ck('v0.3.0 save loads as schema v4, game 0.3.5', !!m && m.v === 4 && m.gv === E.GAME_VERSION && E.VERSION === 4 && E.GAME_VERSION === '0.3.5');
+ck('v0.3.0 save loads as schema v4, game 0.3.6', !!m && m.v === 4 && m.gv === E.GAME_VERSION && E.VERSION === 4 && E.GAME_VERSION === '0.3.6');
 ck('resources, totals, buildings, orbit, hull kept', same(m.res, old.res) && same(m.total, old.total) && same(m.bld, old.bld) && m.orbit === old.orbit && m.hull === old.hull);
 ck('rings, tune levels, solved problems and the running problem kept', m.obs.rings === 5 && same(m.obs.lv, old.obs.lv) && same(m.op, old.op) && same(m.crew, old.crew) && same(m.cats, old.cats) && same(m.ev, old.ev));
 ck('new fields start at defaults: no pin, haptics on, normal hold, full scene, short numbers, x1', m.pin === null && same(m.set, E.defaultSettings()) && m.set.haptics && m.set.hold === 'normal' && !m.set.lite && m.set.fmt === 'short' && m.set.qty === '1');
