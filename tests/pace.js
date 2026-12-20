@@ -1,0 +1,77 @@
+// Multi-day pacing model: a casual player (two live sessions a day, the rest of the time away, offline capped at 12 h per absence).
+// Run: node tests/pace.js [days] [sessionMinutes] [policy]   policy: saver | mixed | eager
+const EH = require('../engine.js');
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const DAYS = +(process.argv[2] || 30), SCALE = +(process.argv[3] || 1), POLICY = process.argv[4] || 'mixed';
+const rng = mulberry(7), s = EH.newState();
+const SESSIONS = [15 * 60 * SCALE, 45 * 60 * SCALE];            // live seconds per session
+const GAPS = [8 * 3600, 15 * 3600];                              // away seconds (the second one is capped at 12 h)
+const CHOICE = ['nohair', 'area', 'censor', 'bekenstein', 'thermo', 'weak', 'paradox', 'holo', 'erepr'];
+const milestones = {}; const mark = (k) => { if (milestones[k] === undefined) milestones[k] = s.clock / 86400; };
+
+function botSecond(sec) {
+  if (sec < 240 && s.clock < 600) for (let i = 0; i < 3; i++) EH.scoop(s);
+  for (let g = 0; g < 8; g++) {
+    let pick = 'collector';
+    if (s.bld.lab < Math.floor(s.bld.collector / 3) + 1 && s.bld.collector >= 3) pick = 'lab';
+    if (s.bld.farm < Math.floor(s.bld.collector / 5) && s.bld.collector >= 5) pick = 'farm';
+    if (!EH.buy(s, pick).ok && !EH.buy(s, 'collector').ok) break;
+  }
+  for (const id of EH.UPGRADE_IDS) if (EH.upgradeVisible(s, id) && EH.canPay(s, EH.UPGRADES[id].cost)) EH.buyUpgrade(s, id);
+  for (const id of EH.XP_IDS) if (EH.xpCanStart(s, id).ok) EH.startExperiment(s, id);
+  if (s.ev.pending) { const cs = EH.eventChoices(s).filter(c => c.can); const c = cs[Math.floor(rng() * cs.length)]; if (c) EH.chooseEvent(s, c.id, rng); }
+  if (s.flags.signal && !s.bayBuilt) EH.buildBay(s);
+  if (s.hull > 70) EH.orbitCloser(s);
+  if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
+    for (const d of EH.DEST_IDS.filter(d => EH.destUnlocked(s, d)).reverse()) {
+      const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
+      if (leads.length && EH.launch(s, d, leads[0], { tether: s.res.supplies > 60 }).ok) break;
+    }
+  }
+  for (const st of s.strand) if (!st.rescue) {
+    for (let i = 0; i < st.logs.length; i++) if (!st.logs[i].decoded) EH.decode(s, st.id, i);
+    const r = EH.CREW_IDS.filter(c => EH.crewHome(s, c));
+    if (r.length) for (const m of ['tether', 'probe']) if (EH.startRescue(s, st.id, r[0], m).ok) break;
+  }
+  deep();
+}
+function deep() {
+  if (!EH.deepOpen(s)) return;
+  if (EH.buildRing(s).ok) mark('ring' + s.obs.rings);
+  if (!s.op.active) {
+    for (const id of CHOICE) if (EH.opStatus(s, id) === 'open') { if (EH.startProblem(s, id).ok) mark('start ' + id); break; }
+    if (!s.op.active && EH.opStatus(s, 'frontier') === 'open') EH.startProblem(s, 'frontier');
+  }
+  if (POLICY === 'saver') return;
+  const nextR = EH.ringCost(s.obs.rings).research, lim = POLICY === 'eager' ? 1 : 0.08;
+  let best = -1, bc = Infinity;
+  for (let i = 0; i < s.obs.rings; i++) { if ((s.obs.lv[i] || 0) >= EH.microMax(s)) continue; const c = EH.microCost(s, i); if (c.research < bc) { bc = c.research; best = i; } }
+  while (best >= 0 && bc <= nextR * lim && EH.buyMicro(s, best).ok) {
+    best = -1; bc = Infinity;
+    for (let i = 0; i < s.obs.rings; i++) { if ((s.obs.lv[i] || 0) >= EH.microMax(s)) continue; const c = EH.microCost(s, i); if (c.research < bc) { bc = c.research; best = i; } }
+  }
+}
+const fmt = n => n >= 1e6 ? n.toExponential(2) : Math.round(n).toString();
+console.log('policy', POLICY, 'sessions', SESSIONS.map(x => x / 60 + 'm').join('+'));
+console.log('day  rings micro probs front  R/s       E/s      Xtot  R-stock    nextRing(R,X)   nextMicro(R)');
+for (let day = 1; day <= DAYS; day++) {
+  for (let k = 0; k < 2; k++) {
+    for (let t = 0; t < SESSIONS[k]; t++) { botSecond(t); EH.advance(s, 1, rng); s.queue.length = 0; }
+    EH.advance(s, Math.min(GAPS[k], 12 * 3600), rng, { offline: true }); s.queue.length = 0;
+  }
+  deep();
+  if (day <= 14 || day % 5 === 0) {
+    const r = EH.rates(s), nr = EH.ringCost(s.obs.rings); let nm = Infinity; for (let i = 0; i < s.obs.rings; i++) if ((s.obs.lv[i] || 0) < EH.microMax(s)) nm = Math.min(nm, EH.microCost(s, i).research);
+    console.log(String(day).padStart(3), String(s.obs.rings).padStart(5), String(s.obs.lv.reduce((a, b) => a + b, 0)).padStart(5), String(EH.opSolvedCount(s)).padStart(5), String(s.op.frontier).padStart(5), fmt(r.research).padStart(8), fmt(r.energy).padStart(9), fmt(s.total.exotic).padStart(6), fmt(s.res.research).padStart(10), (fmt(nr.research) + ',' + nr.exotic).padStart(18), fmt(nm).padStart(10), ' X=' + fmt(s.res.exotic));
+  }
+}
+console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k, v]) => [k, +v.toFixed(2)]))));
+if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
+  let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
+  ck('first ring takes days (day 3 to 7)', milestones.ring1 >= 3 && milestones.ring1 <= 7);
+  ck('ring 5 takes weeks (day 12 to 30)', milestones.ring5 >= 12 && milestones.ring5 <= 30);
+  ck('ring 10 is deep progress (after day 35)', milestones.ring10 > 35 || milestones.ring10 === undefined);
+  ck('first Open Problem within the first two days', milestones['start nohair'] <= 2);
+  ck('numbers stay finite', Object.values(s.res).every(isFinite));
+  process.exit(bad ? 1 : 0);
+}

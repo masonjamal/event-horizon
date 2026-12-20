@@ -69,7 +69,7 @@ h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: v
 .entry p { margin: 0; font-style: italic; color: #d9d4ee; }
 textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px; font: 12px ui-monospace, Menlo, Consolas, monospace; margin-top: 8px; }
 
-#nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(10, 8, 18, .96);
+#nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: rgba(10, 8, 18, .96);
   border-top: 1px solid var(--line); padding-bottom: var(--safe-b); z-index: 20; max-width: 640px; margin: 0 auto; }
 #nav button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; padding: 10px 0 9px; min-height: 56px; cursor: pointer; position: relative; }
 #nav button b { display: block; font-size: 18px; line-height: 1.1; }
@@ -94,3 +94,11 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 @media (prefers-reduced-motion: no-preference) { .evbtn { animation: evglow 2.4s ease-in-out 5; } }
 @keyframes evglow { 50% { box-shadow: 0 0 14px rgba(255, 157, 61, .5); } }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .btn:active:not(:disabled), .scoop:active { transform: none; } }
+
+.stats.big { margin-top: 12px; } .stats.big .stat b { font-size: 22px; }
+.statcard { border-color: var(--accent2); padding: 16px; }
+.card.next { border-color: var(--accent); background: linear-gradient(180deg, #1c1408, var(--panel)); }
+.ringrow .btn.slim { flex: none; } .ringrow { padding: 10px 12px; margin-bottom: 8px; }
+.dimcard { background: transparent; border-style: dashed; } .dim { padding: 3px 0; }
+.entry.fac p { font-style: normal; color: #bfe6ff; } .entry.fac small { color: #7fb7d8; }
+.ringrow .row { flex-direction: column; gap: 4px; } .ringrow .btn.slim { width: 100%; margin-top: 4px; min-height: 42px; }

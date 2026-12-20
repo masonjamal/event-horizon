@@ -5,7 +5,7 @@
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
-  var evOpen = false, evArm = 0, lastPend = '', scene = null;
+  var evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -14,6 +14,7 @@
   function fmt(n) {
     if (!isFinite(n)) return '0';
     var a = Math.abs(n);
+    if (a >= 1e18) return n.toExponential(2).replace('e+', 'e');
     if (a < 1000) return a < 10 ? (Math.round(n * 10) / 10).toString() : Math.floor(n).toString();
     var u = ['K', 'M', 'B', 'T', 'Qa', 'Qi'], i = -1;
     while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
@@ -25,7 +26,9 @@
     if (sec < 60) return sec + 's';
     var m = Math.floor(sec / 60), s = sec % 60;
     if (m < 60) return m + 'm ' + (s < 10 ? '0' : '') + s + 's';
-    var h = Math.floor(m / 60); return h + 'h ' + (m % 60) + 'm';
+    var h = Math.floor(m / 60);
+    if (h >= 48) return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+    return h + 'h ' + (m % 60) + 'm';
   }
   function pct(x) { return Math.round(x * 100) + '%'; }
   function costStr(c) {
@@ -74,6 +77,10 @@
       case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.RESCUE[p[2]].cost);
       case 'dec': return S.res.research >= E.decodeCost(S);
       case 'xp': return E.xpCanStart(S, p[1]).ok;
+      case 'ring': return E.canPay(S, E.ringCost(S.obs.rings));
+      case 'micro': var mc = +p[1]; return mc < S.obs.rings && (S.obs.lv[mc] || 0) < E.microMax(S) && E.canPay(S, E.microCost(S, mc));
+      case 'op': return E.opCanStart(S, p[1]).ok;
+      case 'next': var nx = nextUp(); return !!nx && E.canPay(S, nx.cost);
       case 'ev':      // choice buttons wake up a moment after the event opens, so a fast scoop tap can not land on one
         if (Date.now() < evArm) return false;
         var cs = E.eventChoices(S);
@@ -114,6 +121,10 @@
         var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel()));
         return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel()))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
       case 'xpt': var xa = E.xpRunning(S, p[1]); return xa ? fmtTime(xa.end - S.clock) + ' left' : '';
+      case 'opt': return S.op.active ? fmtTime(S.op.active.end - S.clock) + ' left' : '';
+      case 'ringb': return ringBonusText();
+      case 'next': var n2 = nextUp(); return n2 ? n2.label + ' \u00b7 ' + costStr(n2.cost) + ' \u00b7 ' + etaText(n2.cost) : 'Nothing to buy right now.';
+      case 'eta': var et = etaText(p[1] === 'ring' ? E.ringCost(S.obs.rings) : p[1] === 'op' ? E.opCost(S, p[2]) : E.microCost(S, +p[2])); return p[1] === 'micro' && et === 'ready now' ? '' : et;
       case 'evleft': return S.ev.pending ? fmtTime(S.ev.pending.exp - S.clock) + ' left' : '';
       case 'catch': return '';
     }
@@ -127,6 +138,7 @@
       case 'exp': for (i = 0; i < S.expeds.length; i++) { var e = S.expeds[i]; if (e.id == p[1]) return (S.clock - e.start) / (e.end - e.start); } return 0;
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
       case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
+      case 'op': return E.opProgress(S);
     }
     return 0;
   }
@@ -151,12 +163,12 @@
   function chip(label, key) { return '<div class="chip"><small>' + label + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
   function renderRes() { $('res').innerHTML = chip('Energy', 'energy') + chip('Research', 'research') + chip('Supplies', 'supplies') + chip('Exotic', 'exotic'); }
 
-  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['diary', '\u270e', 'Diary'], ['more', '\u22ef', 'More']];
+  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Diary'], ['more', '\u22ef', 'More']];
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
-      var lock = t[0] === 'trips' && !S.flags.signal;
+      var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
       var badge = t[0] === 'trips' && S.strand.length ? '<span class="badge"></span>' : '';
-      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
+      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || (tab === 'stats' && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
   }
 
@@ -204,6 +216,121 @@
     if (S.xp.active.length >= E.xpCap(S)) h += '<div class="muted small" style="margin:4px 2px">The Faculty can run ' + E.xpCap(S) + ' experiment' + (E.xpCap(S) > 1 ? 's' : '') + ' at a time' + (E.xpCap(S) < 2 ? ' (10 labs make room for a second)' : '') + '.</div>';
     if (done.length) h += '<div class="muted small" style="margin:4px 2px">Finished: ' + done.map(function (id) { return E.XP[id].name; }).join(', ') + '</div>';
     return h;
+  }
+
+  // ---------- the long game: Deep tab (Ring Observatory + Open Problems) and the stats page ----------
+  var KIND_COLOR = { all: '#cfe9ff', energy: '#ffb347', research: '#8b7bff', supplies: '#5fd39a' };
+  function etaOf(c) {      // seconds until affordable from income alone (exotic has no income: it comes from trips and events)
+    var r = E.rates(S), worst = 0;
+    for (var k in c) { var need = c[k] - S.res[k]; if (need <= 1e-9) continue; if (k === 'exotic' || !(r[k] > 0)) return 1e12 + need; worst = Math.max(worst, need / r[k]); }
+    return worst;
+  }
+  function etaText(c) {
+    var r = E.rates(S), worst = 0, miss = [];
+    for (var k in c) {
+      var need = c[k] - S.res[k]; if (need <= 1e-9) continue;
+      if (k === 'exotic' || !(r[k] > 0)) { miss.push(fmt(need) + ' more ' + k); continue; }
+      worst = Math.max(worst, need / r[k]);
+    }
+    if (miss.length) return 'needs ' + miss.join(', ') + (worst > 0 ? ' (and ' + fmtTime(worst) + ' of income)' : '');
+    return worst > 0 ? 'ready in ' + fmtTime(worst) : 'ready now';
+  }
+  function nextUp() {      // the cheapest-to-reach thing across rings, micro-upgrades and problems, so there is always a next step
+    var now = Date.now();
+    if (nextCache && now - nextCache.t < 200) return nextCache.v;
+    var best = null, i, mm = E.microMax(S);
+    function consider(o) {
+      o.eta = etaOf(o.cost);
+      if (!best || o.eta < best.eta - 1e-9 || (Math.abs(o.eta - best.eta) < 1e-9 && (o.pri < best.pri || (o.pri === best.pri && (o.cost.research || 0) < (best.cost.research || 0))))) best = o;
+    }
+    if (E.deepOpen(S)) {
+      consider({ kind: 'ring', pri: 0, label: 'Build the ' + E.ringName(S.obs.rings), cost: E.ringCost(S.obs.rings) });
+      if (!S.op.active) E.OP_IDS.concat(['frontier']).forEach(function (id) { if (E.opStatus(S, id) === 'open') consider({ kind: 'op', pri: 1, id: id, label: 'Start ' + (id === 'frontier' ? 'a new question' : E.OP[id].name), cost: E.opCost(S, id) }); });
+      for (i = 0; i < S.obs.rings; i++) if ((S.obs.lv[i] || 0) < mm) consider({ kind: 'micro', pri: 2, id: i, label: 'Tune the ' + E.ringName(i) + ' (' + ((S.obs.lv[i] || 0) + 1) + '/' + mm + ')', cost: E.microCost(S, i) });
+    }
+    nextCache = { t: now, v: best };
+    return best;
+  }
+  function ringBonusText() {
+    var m = E.ringMults(S);
+    return 'Rings give: energy \u00d7' + m.energy.toFixed(2) + ' \u00b7 research \u00d7' + m.research.toFixed(2) + ' \u00b7 supplies \u00d7' + m.supplies.toFixed(2);
+  }
+  function kindText(i) {
+    var w = E.RING.weights[E.ringKind(i)], pw = E.RING.power * (1 + E.perk(S, 'ringPower')), out = [];
+    ['energy', 'research', 'supplies'].forEach(function (k) { if (w[k] > 0.2) out.push('+' + Math.round(w[k] * pw * 100) + '% ' + k); });
+    return 'Up to ' + out.join(', ');
+  }
+  function reqNames(id) {
+    var o = E.OP[id], a = o.req.map(function (x) { return E.OP[x].name; });
+    if (o.any) a.push('one of ' + o.any.map(function (x) { return E.OP[x].name; }).join(' / '));
+    return a.join(' and ');
+  }
+  function pRings() {
+    var n = S.obs.rings, mm = E.microMax(S), h = '<h2>Ring Observatory</h2>';
+    h += '<div class="card"><div class="row"><div><b>' + n + ' ring' + (n === 1 ? '' : 's') + ' built</b><div class="muted small">Permanent bonuses. Each one is added to the scene around the hole.</div></div></div><div class="small" style="margin-top:6px" data-bind="ringb"></div></div>';
+    h += '<div class="card"><div class="row"><div><b>' + esc(E.ringName(n)) + '</b> <span class="tag">tier ' + (n + 1) + '</span><div class="muted small">' + kindText(n) + '</div></div></div>' +
+      '<button class="btn go" data-act="ring" data-can="ring">Build \u00b7 ' + costStr(E.ringCost(n)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:ring"></div></div>';
+    if (n) {
+      h += '<div class="muted small" style="margin:8px 2px 0">Tune each ring up to ' + mm + ' times. Small, cheap, permanent.</div>';
+      var shown = showAllRings ? n : Math.min(n, 6);
+      for (var i = n - 1; i >= n - shown; i--) {
+        var lv = S.obs.lv[i] || 0, k = E.ringKind(i);
+        h += '<div class="card ringrow"><div class="row"><div><span class="dot" style="background:' + KIND_COLOR[k] + '"></span><b>' + esc(E.ringName(i)) + '</b> <span class="muted small">' + lv + '/' + mm + '</span>' +
+          (lv >= mm ? ' <span class="tag good">tuned</span>' : '<div class="muted small" data-bind="eta:micro:' + i + '"></div>') + '</div>' +
+          (lv >= mm ? '' : '<button class="btn slim alt" data-act="micro" data-id="' + i + '" data-can="micro:' + i + '">Tune \u00b7 ' + costStr(E.microCost(S, i)) + '</button>') + '</div></div>';
+      }
+      if (n > 6) h += '<button class="btn alt" data-act="allrings">' + (showAllRings ? 'Show fewer rings' : 'Show all ' + n + ' rings') + '</button>';
+    }
+    return h;
+  }
+  function pProblems() {
+    var h = '<h2>Open Problems</h2><div class="muted small" style="margin:0 2px 8px">The Faculty\'s big questions. Some answers close others: you are choosing what kind of station this is. Timers keep running while the app is closed.</div>';
+    var a = S.op.active, solved = [], i, id;
+    if (a) {
+      var nm = a.id === 'frontier' ? 'A new question' : E.OP[a.id].name;
+      h += '<div class="card"><div class="row"><div><b>' + esc(nm) + '</b><div class="muted small">The Faculty is working on it.</div></div><div class="right small muted" data-bind="opt"></div></div><div class="bar"><i data-bar="op"></i></div></div>';
+    }
+    var locked = '', closed = '';
+    for (i = 0; i < E.OP_IDS.length; i++) {
+      id = E.OP_IDS[i];
+      var st = E.opStatus(S, id), o = E.OP[id];
+      if (st === 'solved') solved.push(id);
+      else if (st === 'open') h += '<div class="card"><b>' + esc(o.name) + '</b><div class="small">' + esc(o.perk) + '</div><div class="muted small">' + esc(o.blurb) + '</div>' +
+        '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, id)) + '</div><button class="btn" data-act="opstart" data-id="' + id + '" data-can="op:' + id + '">Start \u00b7 ' + costStr(E.opCost(S, id)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:' + id + '"></div></div>';
+      else if (st === 'locked') locked += '<div class="muted small dim">\u25cb ' + esc(o.name) + ' \u2014 needs ' + esc(reqNames(id)) + '</div>';
+      else if (st === 'closed') closed += '<div class="muted small dim">\u2715 ' + esc(o.name) + ' \u2014 closed by ' + esc(E.OP[E.opClosedBy(S, id)].name) + '</div>';
+    }
+    var fs = E.opStatus(S, 'frontier');
+    if (fs === 'open') h += '<div class="card"><b>A new question</b> <span class="muted small">\u00d7' + S.op.frontier + ' answered</span><div class="small">Rings 3% stronger per answer (softcapped). Never runs out.</div><div class="muted small">The Faculty keeps asking. The answers keep being a little worse than the questions.</div>' +
+      '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, 'frontier')) + '</div><button class="btn" data-act="opstart" data-id="frontier" data-can="op:frontier">Start \u00b7 ' + costStr(E.opCost(S, 'frontier')) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:frontier"></div></div>';
+    else if (fs === 'locked') locked += '<div class="muted small dim">\u25cb A new question \u2014 after ' + E.FRONTIER.need + ' problems are solved</div>';
+    if (locked || closed) h += '<div class="card dimcard">' + locked + closed + '</div>';
+    if (solved.length) {
+      h += '<h2>Solved</h2>';
+      solved.forEach(function (sid) { var o = E.OP[sid]; h += '<div class="card"><b>' + esc(o.name) + '</b> <span class="tag good">solved</span><div class="small">' + esc(o.perk.split('. ')[0].replace(/\.$/, '') + '.') + '</div><div class="muted small" style="font-style:italic;margin-top:4px">The Faculty: \u201c' + esc(o.line) + '\u201d</div></div>'; });
+    }
+    return h;
+  }
+  function pDeep() {
+    if (!S.flags.deep) return '<div class="card muted">Nothing this deep yet. Bring back some exotic matter and keep the labs running.</div>';
+    var h = '<div class="card next"><div class="muted small">NEXT UP</div><div class="small" data-bind="next"></div><button class="btn go" data-act="next" data-can="next">Do it</button></div>';
+    return h + pRings() + pProblems();
+  }
+  function fmtLong(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    return d ? d + 'd ' + h + 'h ' + m + 'm' : h ? h + 'h ' + m + 'm' : m + 'm';
+  }
+  function pStats() {       // read-only, everything comes from state that already exists
+    var trips = 0; E.DEST_IDS.forEach(function (d) { trips += S.trips[d] || 0; });
+    var answered = Math.max(0, S.ev.count - S.ev.missed - (S.ev.pending ? 1 : 0));
+    var rows = [['Time played', fmtLong(S.clock)], ['Rings built', String(S.obs.rings)],
+      ['Open Problems solved', String(E.opSolvedCount(S)) + (S.op.frontier ? ' +' + S.op.frontier : '')], ['Rescues', String(S.rescues)],
+      ['Expeditions', String(trips)], ['Events answered', String(answered)]];
+    return '<div class="card statcard"><div class="brand"><b>EVENT HORIZON</b> <span class="muted">v' + E.GAME_VERSION + '</span></div><div class="muted small">Station report</div>' +
+      '<div class="stats big">' + rows.map(function (r) { return '<div class="stat"><small>' + r[0] + '</small><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>' +
+      '<div class="muted small" style="margin-top:10px">Time played counts station time, including time away (up to 12 h per absence).</div></div>' +
+      '<button class="btn alt" data-act="tab" data-id="more">Back</button>';
   }
 
   function pOrbit() {
@@ -301,7 +428,7 @@
     if (!S.diary.length) return h;
     for (var i = S.diary.length - 1; i >= 0; i--) {
       var d = S.diary[i];
-      h += '<div class="entry"><small>Entry ' + (i + 1) + ' \u00b7 station time ' + fmtTime(d.t) + '</small><p>' + esc(d.text) + '</p></div>';
+      h += '<div class="entry' + (d.who === 'faculty' ? ' fac' : '') + '"><small>' + (d.who === 'faculty' ? 'The Faculty \u00b7 ' : 'Entry ' + (i + 1) + ' \u00b7 ') + 'station time ' + fmtTime(d.t) + '</small><p>' + esc(d.text) + '</p></div>';
     }
     return h;
   }
@@ -309,7 +436,8 @@
   function pMore() {
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
-    h += '<button class="btn" data-act="savenow">Save now</button>';
+    h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
+    h += '<button class="btn alt" data-act="savenow">Save now</button>';
     h += '<button class="btn alt" data-act="export">Export save (copy to keep a backup)</button>';
     if (exportText) h += '<textarea id="exp" readonly>' + esc(exportText) + '</textarea><button class="btn alt" data-act="copy">Copy to clipboard</button>';
     h += '<textarea id="imp" placeholder="Paste a save string here to import it"></textarea><button class="btn alt" data-act="import">Import pasted save</button>';
@@ -342,14 +470,15 @@
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
-      S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro].join('|');
+      S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings].join('|');
   }
 
   function render() {
     renderNav();
     var p = $('panel');
     var keepScroll = p.scrollTop;
-    var html = tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'diary' ? pDiary() : pMore();
+    var html = tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : pMore();
     p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
@@ -378,6 +507,15 @@
       case 'decode': r = E.decode(S, +id, +el.getAttribute('data-i')); break;
       case 'cats': r = E.petCats(S); break;
       case 'xpstart': r = E.startExperiment(S, id); break;
+      case 'ring': r = E.buildRing(S); break;
+      case 'micro': r = E.buyMicro(S, +id); break;
+      case 'opstart': r = E.startProblem(S, id); break;
+      case 'allrings': showAllRings = !showAllRings; break;
+      case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
+      case 'next':
+        var nx = nextUp();
+        if (nx) r = nx.kind === 'ring' ? E.buildRing(S) : nx.kind === 'micro' ? E.buyMicro(S, nx.id) : E.startProblem(S, nx.id);
+        nextCache = null; break;
       case 'evopen': evOpen = true; evArm = Date.now() + 900; break;
       case 'evclose': evOpen = false; break;
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
@@ -400,6 +538,8 @@
         break;
     }
     if (r && r.msg) toast(r.msg);
+    lastDiary = S.diary[S.diary.length - 1];
+    nextCache = null;
     save(true);
     render();
   }
@@ -421,6 +561,8 @@
     var pend = S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '';
     if (pend && pend !== lastPend) toast('Something is drifting in. Tap the banner.');
     lastPend = pend;
+    var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
+    if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
     save(false);
     if (sigNow() !== lastSig) render(); else refresh();
   }
@@ -437,6 +579,7 @@
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;
+    lastDiary = S.diary[S.diary.length - 1];
     render();
     save(true);
     setInterval(tick, 250);

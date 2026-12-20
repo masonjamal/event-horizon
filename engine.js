@@ -4,8 +4,8 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 2;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.2.0';
+  var VERSION = 3;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.3.0';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -289,13 +289,18 @@
       cats: { pets: 0 },
       meta: { runs: 0, echoes: [] },    // hooks for prestige (Nix) and echoes later
       ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
-      xp: { active: [], done: {} }      // Faculty experiments
+      xp: { active: [], done: {} },     // Faculty experiments
+      obs: { rings: 0, lv: [] },        // Ring Observatory: tiers built, micro level of each
+      op: { solved: {}, active: null, frontier: 0 }   // Open Problems
     };
   }
 
   // ---------- diary (the hole's voice) ----------
-  function diary(s, text) {
-    s.diary.push({ t: s.clock, text: text });
+  function diary(s, text, note, who) {      // note = worth a quiet toast (a ring, a solved problem); who = 'faculty' for the Faculty's own lines
+    var d = { t: s.clock, text: text };
+    if (note) d.n = 1;
+    if (who) d.who = who;
+    s.diary.push(d);
     if (s.diary.length > 250) s.diary.splice(0, s.diary.length - 250);
   }
   function event(s, id, title, body) { s.queue.push({ id: id, title: title, body: body }); }
@@ -322,12 +327,13 @@
   function rates(s) {
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
-    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * relicMult(s, 'energy');
-    var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * relicMult(s, 'research');
-    var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * relicMult(s, 'supplies');
+    var rg = ringMults(s), pa = 1 + perk(s, 'all');
+    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * relicMult(s, 'energy') * rg.energy * (1 + perk(s, 'energy')) * pa;
+    var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
+    var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
     var vikHome = crewHome(s, 'vik');
-    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1);
-    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1);
+    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 + perk(s, 'hullStress'));
+    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair'));
     return {
       energy: s.bld.collector * BUILDINGS.collector.rate * em * y * pen,
       research: s.bld.lab * BUILDINGS.lab.rate * rm * y * pen,
@@ -399,6 +405,7 @@
   function tripRisk(s, dest, lead, gear) {
     var r = DESTS[dest].risk + crewRisk(s, lead);
     if (dest === 'skirt' && has(s, 'skirtmap')) r -= 0.08;
+    r += perk(s, 'risk');
     if (gear && gear.tether) r += GEAR.tether.risk;
     if (gear && gear.shield) r += GEAR.shield.risk;
     return clamp(r, 0.02, 0.85);
@@ -499,6 +506,7 @@
       if (!fail && exo === 0 && chance >= 1) exo = d.lootExotic[0];
     }
     if (e.dest === 'skirt' && has(s, 'skirtmap') && exo) exo = Math.round(exo * 1.5);
+    if (exo && perk(s, 'lootExotic')) exo = Math.max(exo, Math.round(exo * (1 + perk(s, 'lootExotic'))));
     var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * mult) : 0;
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     var parts = [];
@@ -511,7 +519,7 @@
       s.trips[e.dest]++;
       c.status = 'ready';
       event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
-      diary(s, name + ' came back from the ' + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
+      diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
       if (e.dest === 'debris' && s.trips.debris === 1) {
         event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered. The Photon Ring Survey is now open: more exotic matter, and real data.');
       }
@@ -719,7 +727,7 @@
   }
   function xpVisible(s, id) { return !s.xp.done[id] && !xpRunning(s, id) && xpReqMet(s, id); }
   function xpCap(s) { return 1 + (s.bld.lab >= 10 ? 1 : 0); }
-  function xpDuration(s, id) { return Math.max(60, Math.round(XP[id].dur / (1 + 0.04 * Math.min(12, s.bld.lab)))); }
+  function xpDuration(s, id) { return Math.max(60, Math.round(XP[id].dur / (1 + 0.04 * Math.min(12, s.bld.lab) + perk(s, 'timers')))); }
   function xpCanStart(s, id) {
     var x = XP[id];
     if (!x) return no('Unknown experiment.');
@@ -751,6 +759,233 @@
     }
   }
 
+  // ---------- v0.3.0: the long game ----------
+  // Big numbers: every cost is clamped to BIG so nothing ever becomes Infinity. Ring costs grow x1.5 per tier up to tier 18, then x1.22
+  // (a softcap on the growth, so it never becomes a wall). Tier 150 is ~1e18 research, tier 1000 is ~1e80: weeks of play stay far below 1e308.
+  // PRESTIGE NOTE: when Echoes arrive, plan for log-space (or a Decimal type) past ~1e250, and decide what resets (rings, micro levels)
+  // and what is kept (Open Problems perks, as in a roguelike). Hooks live in state.meta only.
+  var BIG = 1e300;
+  function big(x) { return x > BIG ? BIG : x; }
+
+  var RING = {
+    kinds: ['all', 'energy', 'research', 'supplies'],     // tier i has kind kinds[i % 4]; each kind feeds every resource, its own the most
+    weights: { all: { energy: 0.6, research: 0.6, supplies: 0.6 }, energy: { energy: 1, research: 0.35, supplies: 0.15 },
+               research: { energy: 0.35, research: 1, supplies: 0.15 }, supplies: { energy: 0.15, research: 0.5, supplies: 1 } },
+    rBase: 1.5e7, xBase: 400, g1: 1.38, g2: 1.2, soft: 18, xg1: 1.3, xg2: 1.1,
+    power: 0.7,                                           // bonus per ring point (before perks)
+    capPts: 6, capExp: 0.6,                               // softcap: points above capPts count by (p/cap)^0.6
+    microStep: 0.05, microMax: 8, microBase: 0.02, microGrow: 1.3, microEnergy: 25
+  };
+  var RING_NAMES = {
+    all:      ['Prism', 'Quiet', 'Halo', 'Crown'],
+    energy:   ['Mirror', 'Spin', 'Cold', 'Lantern'],
+    research: ['Lens', 'Echo', 'Ledger', 'Clock'],
+    supplies: ['Greenhouse', 'Pantry', 'Orchard', 'Larder']
+  };
+  var RING_LINES = [
+    'a ring now circles me. it is thin, and it is yours. i have never been given a hat before.',
+    'a second ring, outside the first. you are building a target. i am flattered, in a geometric way.',
+    'three rings. the faculty keeps measuring them. the rings do not care, which is a good quality in a ring.',
+    'the fourth ring shines a little. i can tell the difference between your light and mine now.',
+    'five. i have been counted before, but never decorated.',
+    'the rings hum when the disk flares. i pretend i am not listening.',
+    'six rings and i look like something that was planned. i was not planned. i am enjoying the lie.',
+    'seven rings. the cats sit in the window and stare at them. the cats are as unhelpful as ever. it is nice.'
+  ];
+  var RING_LINES_MORE = [
+    'another ring, further out. the quiet between me and the newest one is getting long.',
+    'you added a ring. the older ones shifted a little to make room. nobody asked them to. they did.',
+    'a new ring. i have stopped counting them. the faculty has not.',
+    'the rings catch the last of my light and give it back as something useful. that is a trade i would sign.'
+  ];
+
+  function ringKind(i) { return RING.kinds[i % 4]; }
+  function ringName(i) { var k = ringKind(i), idx = Math.floor(i / 4); return (RING_NAMES[k][idx] || ('Outer ' + (i + 1))) + ' Ring'; }
+  function ringLine(i) { return i < RING_LINES.length ? RING_LINES[i] : RING_LINES_MORE[(i - RING_LINES.length) % RING_LINES_MORE.length]; }
+  function ringCost(i) {
+    var a = Math.min(i, RING.soft), b = Math.max(0, i - RING.soft);
+    return { research: big(Math.ceil(RING.rBase * Math.pow(RING.g1, a) * Math.pow(RING.g2, b))),
+             exotic: big(Math.ceil(RING.xBase * Math.pow(RING.xg1, a) * Math.pow(RING.xg2, b))) };
+  }
+  function softPts(x) { var C = RING.capPts; return x <= C ? x : C * Math.pow(x / C, RING.capExp); }
+  function ringPoints(s) {
+    var p = { energy: 0, research: 0, supplies: 0 }, n = s.obs.rings;
+    for (var i = 0; i < n; i++) {
+      var st = 1 + RING.microStep * (s.obs.lv[i] || 0), w = RING.weights[RING.kinds[i % 4]];
+      p.energy += st * w.energy; p.research += st * w.research; p.supplies += st * w.supplies;
+    }
+    return p;
+  }
+  function ringMults(s) {
+    var p = ringPoints(s), pw = RING.power * (1 + perk(s, 'ringPower'));
+    return { energy: 1 + pw * softPts(p.energy), research: 1 + pw * softPts(p.research), supplies: 1 + pw * softPts(p.supplies) };
+  }
+  function microMax(s) { return RING.microMax + perk(s, 'microMax'); }
+  function microCost(s, i) {
+    var L = s.obs.lv[i] || 0, rc = ringCost(i), m = Math.max(0.2, 1 + perk(s, 'microCost'));
+    var r = big(Math.ceil(rc.research * RING.microBase * Math.pow(RING.microGrow, L) * m));
+    return { research: r, energy: big(Math.ceil(r * RING.microEnergy)) };
+  }
+  function deepOpen(s) { return !!s.flags.deep; }
+  function buildRing(s) {
+    if (!deepOpen(s)) return no('Not available yet.');
+    var i = s.obs.rings, c = ringCost(i);
+    if (!canPay(s, c)) return no('Not enough resources.');
+    pay(s, c); s.obs.rings++; s.obs.lv[i] = 0;
+    diary(s, ringLine(i), true);
+    return ok(ringName(i) + ' built.');
+  }
+  function buyMicro(s, i) {
+    if (!deepOpen(s) || i < 0 || i >= s.obs.rings || i !== Math.floor(i)) return no('No such ring.');
+    var L = s.obs.lv[i] || 0;
+    if (L >= microMax(s)) return no('This ring is fully tuned.');
+    var c = microCost(s, i);
+    if (!canPay(s, c)) return no('Not enough resources.');
+    pay(s, c); s.obs.lv[i] = L + 1;
+    return ok(ringName(i) + ' tuned (' + (L + 1) + '/' + microMax(s) + ').');
+  }
+
+  // Open Problems: a branching tree of Faculty puzzles. fx are permanent perks. excl = choosing this closes those (a build choice).
+  // req = all of these must be solved; any = at least one of these. Timers run on the station clock (so also while the app is closed).
+  var OPC = { g1: 1.25, g2: 1.1, soft: 6 };       // cost multiplier per problem already solved, then softer
+  var OP = {
+    nohair:   { name: 'The No-Hair Theorem', req: [], any: null, excl: [], cost: { research: 2000000 }, dur: 7200, fx: { ringPower: 0.12 }, perk: 'Rings 12% stronger.',
+      blurb: 'Whatever falls in, the hole keeps only its mass, spin and charge. Where does everything else go?',
+      line: 'Mass, spin, charge. Three numbers. We checked from nine angles. The hole is the most boring thing in the universe, and also the most complete.' },
+    area:     { name: 'The Area Theorem', req: [], any: null, excl: [], cost: { research: 2000000 }, dur: 7200, fx: { hullStress: -0.15 }, perk: 'Hull stress -15%.',
+      blurb: 'A horizon can grow but never shrink, like a bank balance that cannot be spent.',
+      line: 'The area never shrinks. That is why it behaves like entropy. We have decided to find this reassuring.' },
+    censor:   { name: 'Cosmic Censorship', req: [], any: null, excl: [], cost: { research: 2000000, exotic: 4 }, dur: 9000, fx: { lootExotic: 0.2 }, perk: 'Exotic loot +20%.',
+      blurb: 'Does every singularity hide behind a horizon? Penrose guessed yes. Nobody has proved it.',
+      line: 'Nobody has proved it, and nobody has seen a counterexample. We have written "probably" in the margin in pen.' },
+    bekenstein: { name: 'The Bekenstein Bound', req: ['nohair'], any: null, excl: ['page'], cost: { research: 10000000, exotic: 15 }, dur: 28800, fx: { microCost: -0.25 }, perk: 'Micro-upgrades 25% cheaper. Closes The Page Curve.',
+      blurb: 'A region of space can hold only so much information, set by its surface and not its volume.',
+      line: 'The most you can store in a box depends on the box\'s skin. Pip tried to prove it wrong with a very large box. Pip lost.' },
+    page:     { name: 'The Page Curve', req: ['nohair'], any: null, excl: ['bekenstein'], cost: { research: 10000000, exotic: 15 }, dur: 28800, fx: { timers: 0.3 }, perk: 'Experiments and problems run 30% faster. Closes The Bekenstein Bound.',
+      blurb: 'If a hole evaporates, the radiation should carry the information out. Page found when the books balance.',
+      line: 'Halfway through the hole\'s life, the radiation starts to carry information. Halfway. We have been rereading that word all week.' },
+    thermo:   { name: 'Black Hole Thermodynamics', req: ['area'], any: null, excl: ['kerr'], cost: { research: 10000000, exotic: 12 }, dur: 28800, fx: { repair: 0.5 }, perk: 'Hull repair +50%. Closes Kerr\'s Ergosphere.',
+      blurb: 'Horizon area acts like entropy. Surface gravity acts like temperature. This should not work, and does.',
+      line: 'The four laws of black hole mechanics are the four laws of thermodynamics wearing a different hat. Vik says she respects a good hat.' },
+    kerr:     { name: 'Kerr\'s Ergosphere', req: ['area'], any: null, excl: ['thermo'], cost: { research: 10000000, exotic: 12 }, dur: 28800, fx: { energy: 0.3 }, perk: 'Energy +30%. Closes Black Hole Thermodynamics.',
+      blurb: 'A spinning hole drags space around it so hard that standing still becomes impossible.',
+      line: 'Inside the ergosphere nothing can stand still. Flux has been told. Flux is lying down anyway.' },
+    weak:     { name: 'Weak Censorship', req: ['censor'], any: null, excl: ['naked'], cost: { research: 10000000, exotic: 20 }, dur: 28800, fx: { risk: -0.04 }, perk: 'Expedition risk -4%. Closes Naked Singularities.',
+      blurb: 'Singularities may exist, but only ever behind a horizon, where they cannot hurt your science.',
+      line: 'Whatever the singularity is, it stays behind a door. Rook has asked that the door stay shut. We have agreed.' },
+    naked:    { name: 'Naked Singularities', req: ['censor'], any: null, excl: ['weak'], cost: { research: 10000000, exotic: 20 }, dur: 28800, fx: { lootExotic: 0.3, risk: 0.03 }, perk: 'Exotic loot +30%, expedition risk +3%. Closes Weak Censorship.',
+      blurb: 'What if the singularity were bare? Light from it would reach us, and so would the questions.',
+      line: 'If one exists, you could watch physics break in real time. Pip has asked for the first row.' },
+    paradox:  { name: 'The Information Paradox', req: [], any: ['bekenstein', 'page'], excl: [], cost: { research: 50000000, exotic: 60 }, dur: 72000, fx: { research: 0.25 }, perk: 'Research +25%.',
+      blurb: 'Information cannot be destroyed, but Hawking radiation looks random. One of these has to give.',
+      line: 'Something has to give, and we are not yet sure what. The hole has been very quiet about it. We take that as a good sign, or a very bad one.' },
+    holo:     { name: 'The Holographic Principle', req: ['paradox'], any: null, excl: ['firewall'], cost: { research: 160000000, exotic: 150 }, dur: 129600, fx: { microMax: 2 }, perk: 'Every ring gets 2 more micro levels. Closes The Firewall Paradox.',
+      blurb: 'Everything inside the hole might be written on its surface, like a 3D scene stored on a flat sheet.',
+      line: 'A volume described by its boundary. The Faculty keeps staring at the station window and asking what is written on it.' },
+    firewall: { name: 'The Firewall Paradox', req: ['paradox'], any: null, excl: ['holo'], cost: { research: 160000000, exotic: 150 }, dur: 129600, fx: { all: 0.15 }, perk: 'All production +15%. Closes The Holographic Principle.',
+      blurb: 'If information escapes, the horizon might be a wall of fire instead of empty space. Which is a rude surprise.',
+      line: 'There may be a wall of fire at the horizon after all. Nobody has been to check. Rook has said "no" in four languages.' },
+    erepr:    { name: 'ER = EPR', req: [], any: ['holo', 'firewall'], excl: [], cost: { research: 600000000, exotic: 300 }, dur: 259200, fx: { ringPower: 0.2 }, perk: 'Rings 20% stronger.',
+      blurb: 'Two entangled particles might be connected by a tiny wormhole. Or the other way around.',
+      line: 'Two things far apart might be one thing seen from two sides. The Faculty has stopped using the word "far".' }
+  };
+  var OP_IDS = ['nohair', 'area', 'censor', 'bekenstein', 'page', 'thermo', 'kerr', 'weak', 'naked', 'paradox', 'holo', 'firewall', 'erepr'];
+  // After five problems are solved the Faculty keeps asking new questions, forever. Each answer makes rings a little stronger (softcapped).
+  var FRONTIER = { base: { research: 50000000, exotic: 60 }, g1: 1.3, g2: 1.1, soft: 12, dur: 28800, need: 5, per: 0.03, cap: 10,
+    lines: ['Faculty: "A new question. It is smaller than the old ones, and somehow worse."',
+            'Faculty: "We solved it. The answer made three more questions. Flux calls this progress. Flux is correct."',
+            'Faculty: "The hole does not mind being studied. It does mind being understood. We are being careful."',
+            'Faculty: "Another answer, another door. The Faculty has stopped being surprised by doors."'] };
+
+  function perk(s, key) {
+    var t = 0, id, n;
+    for (id in OP) if (s.op.solved[id] && OP[id].fx[key]) t += OP[id].fx[key];
+    n = s.op.frontier;
+    if (key === 'ringPower' && n > 0) t += FRONTIER.per * (n <= FRONTIER.cap ? n : FRONTIER.cap * Math.pow(n / FRONTIER.cap, 0.5));
+    return t;
+  }
+  function opSolvedCount(s) { var n = 0; for (var id in OP) if (s.op.solved[id]) n++; return n; }
+  function opCostMult(s) { var n = opSolvedCount(s) + s.op.frontier; return Math.pow(OPC.g1, Math.min(n, OPC.soft)) * Math.pow(OPC.g2, Math.max(0, n - OPC.soft)); }
+  function frontierBase(s) { var k = s.op.frontier, m = Math.pow(FRONTIER.g1, Math.min(k, FRONTIER.soft)) * Math.pow(FRONTIER.g2, Math.max(0, k - FRONTIER.soft)); return { research: FRONTIER.base.research * m, exotic: FRONTIER.base.exotic * m }; }
+  function opCost(s, id) {
+    var base = id === 'frontier' ? frontierBase(s) : OP[id].cost, m = id === 'frontier' ? 1 : opCostMult(s), c = {};
+    for (var k in base) c[k] = big(Math.ceil(base[k] * m));
+    return c;
+  }
+  function opDuration(s, id) {
+    var d = id === 'frontier' ? FRONTIER.dur : OP[id].dur;
+    return Math.max(120, Math.round(d / (1 + 0.03 * Math.min(12, s.bld.lab) + perk(s, 'timers'))));
+  }
+  function opClosedBy(s, id) {
+    for (var x in OP) if (s.op.solved[x] && (OP[x].excl.indexOf(id) >= 0 || OP[id].excl.indexOf(x) >= 0)) return x;
+    return null;
+  }
+  function opReqMet(s, id) {
+    var o = OP[id], i, any = !o.any;
+    for (i = 0; i < o.req.length; i++) if (!s.op.solved[o.req[i]]) return false;
+    if (o.any) for (i = 0; i < o.any.length; i++) if (s.op.solved[o.any[i]]) any = true;
+    return any;
+  }
+  function opStatus(s, id) {
+    if (id === 'frontier') return s.op.active && s.op.active.id === 'frontier' ? 'active' : opSolvedCount(s) >= FRONTIER.need ? 'open' : 'locked';
+    if (s.op.solved[id]) return 'solved';
+    if (s.op.active && s.op.active.id === id) return 'active';
+    if (opClosedBy(s, id)) return 'closed';
+    return opReqMet(s, id) ? 'open' : 'locked';
+  }
+  function opCanStart(s, id) {
+    if (!deepOpen(s)) return no('Not available yet.');
+    if (id !== 'frontier' && !OP[id]) return no('Unknown problem.');
+    var st = opStatus(s, id);
+    if (st === 'solved') return no('Already solved.');
+    if (st === 'active') return no('Already running.');
+    if (st === 'closed') return no('You chose the other path.');
+    if (st === 'locked') return no('Not available yet.');
+    if (s.op.active) return no('The Faculty is already on a problem.');
+    if (!canPay(s, opCost(s, id))) return no('Not enough resources.');
+    return ok();
+  }
+  function startProblem(s, id) {
+    var c = opCanStart(s, id);
+    if (!c.ok) return c;
+    pay(s, opCost(s, id));
+    s.op.active = { id: id, start: s.clock, end: s.clock + opDuration(s, id) };
+    return ok((id === 'frontier' ? 'A new question' : OP[id].name) + ' started.');
+  }
+  function opProgress(s) { var a = s.op.active; return a ? clamp((s.clock - a.start) / Math.max(1, a.end - a.start), 0, 1) : 0; }
+  function opTick(s) {
+    var a = s.op.active;
+    if (!a || s.clock < a.end) return;
+    s.op.active = null;
+    if (a.id === 'frontier') { s.op.frontier++; diary(s, FRONTIER.lines[(s.op.frontier - 1) % FRONTIER.lines.length], true); return; }
+    s.op.solved[a.id] = true;
+    diary(s, 'The Faculty solved ' + OP[a.id].name + '. ' + OP[a.id].line, true, 'faculty');
+  }
+
+  // v0.2.0 -> v0.3.0 save upgrade: add the Ring Observatory and Open Problems, repair anything odd, and leave one quiet note (no popup).
+  function migrateV3(s, o) {
+    var nd = newState();
+    if (!s.obs || typeof s.obs !== 'object' || Array.isArray(s.obs)) s.obs = nd.obs;
+    var n = Math.floor(Number(s.obs.rings));
+    s.obs.rings = isFinite(n) && n > 0 ? Math.min(n, 5000) : 0;
+    var lv = Array.isArray(s.obs.lv) ? s.obs.lv : [];
+    s.obs.lv = [];
+    for (var i = 0; i < s.obs.rings; i++) { var l = Math.floor(Number(lv[i])); s.obs.lv.push(isFinite(l) && l > 0 ? Math.min(l, 50) : 0); }
+    if (!s.op || typeof s.op !== 'object' || Array.isArray(s.op)) s.op = nd.op;
+    var solved = {};
+    if (s.op.solved && typeof s.op.solved === 'object') for (var k in s.op.solved) if (OP[k] && s.op.solved[k]) solved[k] = true;
+    for (var id in solved) { var bad = false; for (var x in solved) if (x !== id && OP[id].excl.indexOf(x) >= 0) bad = true; if (bad) delete solved[id]; }   // a save can not hold both sides of a choice
+    s.op.solved = solved;
+    var f = Math.floor(Number(s.op.frontier)); s.op.frontier = isFinite(f) && f > 0 ? Math.min(f, 5000) : 0;
+    var a = s.op.active;
+    if (!a || typeof a !== 'object' || (a.id !== 'frontier' && (!OP[a.id] || solved[a.id])) || !isFinite(a.start) || !isFinite(a.end)) s.op.active = null;
+    else a.end = Math.min(a.end, a.start + (a.id === 'frontier' ? FRONTIER.dur : OP[a.id].dur));
+    if (o && o.gv && o.gv !== GAME_VERSION && s.clock > 30 && !s.flags['whatsnew_' + GAME_VERSION]) {
+      s.flags['whatsnew_' + GAME_VERSION] = true;
+      diary(s, 'the station has been updated to ' + GAME_VERSION + '. there is a Deep tab now: rings to build around me, and problems for the Faculty. nothing you had was touched.', true);
+    }
+  }
+
   // v0.1.0 -> v0.2.0 save upgrade: fill the new sections, drop anything invalid, welcome the player once.
   function migrateV2(s, o) {
     var nd = newState();
@@ -774,12 +1009,6 @@
       if (!a || !XP[a.id] || done[a.id] || seen[a.id] || !isFinite(a.start) || !isFinite(a.end)) return false;
       seen[a.id] = true; a.end = Math.min(a.end, a.start + XP[a.id].dur); return true;
     });
-    if (o && o.gv && o.gv !== GAME_VERSION && s.clock > 30) {
-      var id = 'whatsnew_' + GAME_VERSION;
-      if (!s.queue.some(function (q) { return q && q.id === id; })) {
-        s.queue.push({ id: id, title: 'Event Horizon v' + GAME_VERSION, body: 'Your save is untouched. New in this version:\n\n\u2022 The scene is alive: bent light over the hole, a brighter side of the disk, station modules, probe trails and tethers, stranded crew that redden, sparks, and the cats in a window.\n\n\u2022 Rare events with a choice. They only appear while you are playing and never punish you for being away.\n\n\u2022 Faculty experiments: timed projects that keep running while the app is closed and unlock bigger upgrades.' });
-      }
-    }
   }
 
   // ---------- simulation ----------
@@ -836,6 +1065,7 @@
       }
     }
     xpTick(s);
+    opTick(s);
     eventTick(s, h, rng, live !== false);
     triggers(s);
   }
@@ -846,6 +1076,10 @@
       s.flags.signal = true;
       event(s, 'signal', 'The Faculty: a signal', 'The labs found something in the noise: a repeating pattern from outside the disk. Someone, or something, is out there. You can build a Launch Bay (100 energy, 10 supplies) and send crew to look.');
       diary(s, 'you found the pattern. i hid nothing. it was just very far away.');
+    }
+    if (!s.flags.deep && s.total.research >= 4000 && s.total.exotic >= 5) {
+      s.flags.deep = true;
+      diary(s, 'the faculty has found a Deep tab. it has rings to build around me and problems to argue about. i have not been consulted on either.', true);
     }
     if (!s.flags.xpIntro && xpVisible(s, 'spin')) {
       s.flags.xpIntro = true;
@@ -893,6 +1127,7 @@
     if (!Array.isArray(s.relics)) s.relics = [];
     if (s.orbit < 0 || s.orbit >= ORBITS.length) s.orbit = 0;
     migrateV2(s, o);
+    migrateV3(s, o);
     sanitize(s);
     return s;
   }
@@ -938,6 +1173,10 @@
     diary: diary,
     XP: XP, XP_IDS: XP_IDS, EVENTS: EVENTS, EVENT_IDS: EVENT_IDS, EVENT_GAP: EVENT_GAP, EVENT_EXPIRE: EVENT_EXPIRE, HULL_FLOOR: HULL_FLOOR, TALLY_LINES: TALLY_LINES,
     eventChoices: eventChoices, chooseEvent: chooseEvent, fireEvent: fireEvent,
+    RING: RING, OP: OP, OP_IDS: OP_IDS, FRONTIER: FRONTIER, BIG: BIG,
+    ringKind: ringKind, ringName: ringName, ringCost: ringCost, ringPoints: ringPoints, ringMults: ringMults, softPts: softPts, microMax: microMax, microCost: microCost,
+    deepOpen: deepOpen, buildRing: buildRing, buyMicro: buyMicro,
+    perk: perk, opCost: opCost, opDuration: opDuration, opStatus: opStatus, opClosedBy: opClosedBy, opCanStart: opCanStart, startProblem: startProblem, opProgress: opProgress, opSolvedCount: opSolvedCount,
     startExperiment: startExperiment, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

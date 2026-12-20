@@ -22,6 +22,7 @@ for (let sec = 0; sec < 3600*2; sec++) {
   for (const id of EH.UPGRADE_IDS) if (EH.upgradeVisible(s,id) && EH.canPay(s,EH.UPGRADES[id].cost)) { EH.buyUpgrade(s,id); mark('upgrade '+id); }
   for (const id of EH.XP_IDS) if (EH.xpCanStart(s,id).ok && EH.startExperiment(s,id).ok) mark('experiment start '+id);
   if (s.ev.pending && sec % 5 === 0) { const cs = EH.eventChoices(s).filter(c=>c.can); const c = cs[Math.floor(rng()*cs.length)]; const ev = s.ev.pending.id; if (c && EH.chooseEvent(s,c.id,rng).ok) mark('RANDOM EVENT '+ev+' -> '+c.id); }
+  if (s.flags.deep && !s.__deep) { s.__deep = 1; mark('Deep tab unlocked'); }
   if (s.flags.signal && !s.bayBuilt && EH.buildBay(s).ok) mark('bay built');
   // orbit when affordable and hull ok
   if (s.hull>70) { const before=s.orbit; if (EH.orbitCloser(s).ok) mark('orbit -> '+EH.ORBITS[s.orbit]+' Rs'); }

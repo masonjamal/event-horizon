@@ -9,6 +9,8 @@
   'use strict';
   var TAU = Math.PI * 2, HR = 16;           // HR = hole radius in px
   var REACH = { debris: 0.42, ring: 0.68, skirt: 0.9 };    // how far toward the hole each destination goes
+  var RING_RGB = { all: '207,233,255', energy: '255,179,71', research: '139,123,255', supplies: '95,211,154' };
+  var RING_SHOWN = 36;                                      // only the newest 36 rings get their own line (older ones are just inside)
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function rrect(c, x, y, w, h, r) {
@@ -36,6 +38,7 @@
     var stats = { frames: 0, ms: 0, maxMs: 0, interval: 0 };
     var trails = {}, dots = {}, sparks = [], pops = [], seen = null, win = { x: 0, y: 0, w: 0, h: 0 };
     var clockRef = { clock: -1, at: 0 };
+    var seenRings = -1, seenLv = [], ringPops = [], beadT = 0;
 
     function resize() {
       dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -62,8 +65,24 @@
       c.globalCompositeOperation = 'lighter'; c.fillStyle = lite; ringPath(c, rin, R, a0, a1); c.fill();
       c.restore();
     }
-    function paintBg() {
-      var key = W + 'x' + H + '@' + dpr;
+    // ---------- Ring Observatory: painted into the static layer, so a ring costs nothing per frame ----------
+    function ringGeom(j) { var rx = 64 + (W * 0.5 - 64 - 9) * (1 - Math.exp(-j / 9)); return { rx: rx, ry: rx * 0.28 }; }
+    function ringKey(S) {
+      var n = S.obs.rings, sum = 0, i;
+      for (i = Math.max(0, n - RING_SHOWN); i < n; i++) sum += S.obs.lv[i] || 0;
+      return n + ':' + sum;
+    }
+    function paintRings(c, mx, my, S, far) {      // far half is painted before the hole (so the hole covers it), near half after the disk
+      var n = S.obs.rings, start = Math.max(0, n - RING_SHOWN), mm = E.microMax(S), i;
+      c.lineCap = 'round';
+      for (i = start; i < n; i++) {
+        var g = ringGeom(i - start), lv = S.obs.lv[i] || 0, a = 0.3 + 0.4 * Math.min(1, lv / mm);
+        c.strokeStyle = 'rgba(' + RING_RGB[E.ringKind(i)] + ',' + a.toFixed(2) + ')'; c.lineWidth = lv >= mm ? 1.7 : 1.1;
+        c.beginPath(); c.ellipse(mx, my, g.rx, g.ry, 0, far ? Math.PI : 0, far ? 2 * Math.PI : Math.PI); c.stroke();
+      }
+    }
+    function paintBg(S) {
+      var key = W + 'x' + H + '@' + dpr + '|' + ringKey(S);
       if (bg && key === bgKey) return;
       bgKey = key;
       bg = document.createElement('canvas'); bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
@@ -75,6 +94,7 @@
       g.addColorStop(0, 'rgba(255,170,70,0.5)'); g.addColorStop(0.4, 'rgba(255,120,40,0.16)'); g.addColorStop(1, 'rgba(255,100,30,0)');
       c.fillStyle = g; c.beginPath(); c.arc(mx, my, HR * 4.4, 0, TAU); c.fill();
       paintDisk(c, mx, my, Math.PI, TAU, HR * 1.05, 0.55);                    // far half of the disk (mostly hidden behind the hole)
+      paintRings(c, mx, my, S, true);
       c.fillStyle = '#000'; c.beginPath(); c.arc(mx, my, HR, 0, TAU); c.fill();       // the hole
       // light from the far side of the disk, bent up and over the top of the hole (and a faint copy underneath)
       var lg = c.createLinearGradient(mx - HR * 1.5, 0, mx + HR * 1.5, 0);
@@ -87,6 +107,7 @@
       c.globalAlpha = 1;
       c.strokeStyle = 'rgba(255,205,130,0.9)'; c.lineWidth = 1.4; c.beginPath(); c.arc(mx, my, HR + 1, 0, TAU); c.stroke();     // photon ring
       paintDisk(c, mx, my, 0, Math.PI, HR * 0.98, 1);                            // near half of the disk, crossing in front of the hole
+      paintRings(c, mx, my, S, false);
       // window onto the station interior (the cats live here)
       var ww = 58, wh = 36, wx = 8, wy = H - wh - 8;
       win = { x: wx, y: wy, w: ww, h: wh };
@@ -192,7 +213,7 @@
       if (!S || !W || !H) return;
       var dt = lastTs ? Math.min(0.25, (ts - lastTs) / 1000) : 0.04; lastTs = ts;
       var c = cx, mx = W / 2, my = H / 2, i, n;
-      paintBg();
+      paintBg(S);
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
       c.drawImage(bg, 0, 0, W, H);
       var dil = Math.min(3, E.dilation(E.radius(S)));
@@ -206,6 +227,28 @@
         var b = 0.35 + 0.65 * (0.5 - 0.5 * co);
         c.fillStyle = 'rgba(255,' + (190 + 50 * b | 0) + ',' + (110 + 90 * b | 0) + ',' + ((sn < 0 ? 0.45 : 0.9) * b).toFixed(2) + ')';
         c.beginPath(); c.arc(x, y, k.sz, 0, TAU); c.fill();
+      }
+
+      // Ring Observatory: one bead per ring riding its line, a flash for a new ring or a tune-up (no flashes with reduced motion)
+      var nR = S.obs.rings, startR = Math.max(0, nR - RING_SHOWN), j, gR;
+      if (!reduce) beadT += dt;
+      for (j = startR; j < nR; j++) {
+        gR = ringGeom(j - startR);
+        var th = (j * 2.1 + beadT * 0.42 * Math.pow(64 / gR.rx, 1.5)) % TAU, bx = mx + Math.cos(th) * gR.rx, by = my + Math.sin(th) * gR.ry;
+        if (Math.sin(th) < 0 && Math.hypot(bx - mx, by - my) < HR * 1.9) continue;     // behind the hole
+        c.fillStyle = 'rgba(' + RING_RGB[E.ringKind(j)] + ',0.9)'; c.beginPath(); c.arc(bx, by, 1.5, 0, TAU); c.fill();
+      }
+      if (seenRings >= 0 && !reduce) {
+        if (nR > seenRings) ringPops.push({ i: nR - 1, t0: ts, big: 1 });
+        for (j = startR; j < nR; j++) if ((S.obs.lv[j] || 0) > (seenLv[j] || 0) && j < seenRings) ringPops.push({ i: j, t0: ts, big: 0 });
+      }
+      seenRings = nR; seenLv = S.obs.lv.slice();
+      for (j = ringPops.length - 1; j >= 0; j--) {
+        var rp = ringPops[j], age = ts - rp.t0, life = rp.big ? 900 : 500;
+        if (age > life || rp.i < startR) { ringPops.splice(j, 1); continue; }
+        gR = ringGeom(rp.i - startR);
+        c.strokeStyle = 'rgba(' + RING_RGB[E.ringKind(rp.i)] + ',' + (0.9 * (1 - age / life)).toFixed(2) + ')'; c.lineWidth = rp.big ? 3 : 2;
+        c.beginPath(); c.ellipse(mx, my, gR.rx, gR.ry, 0, 0, TAU); c.stroke();
       }
 
       // station on its orbit
