@@ -57,7 +57,7 @@ async def main():
         check('v0.3.0 save upgrades to schema v4 / 0.3.3, rings and problems kept', got['v'] == 4 and got['gv'] == '0.3.6.1' and got['rings'] == 5 and got['solved'] == ['nohair'], got)
         check('defaults: no pin, haptics on, normal hold, x1, short numbers', got['pin'] is None and got['set']['haptics'] and got['set']['hold'] == 'normal' and got['set']['qty'] == '1' and got['set']['fmt'] == 'short' and not got['set']['lite'], got['set'])
         check('one quiet update note, no popup', got['note'] == 1 and not await page.query_selector('.modal'))
-        check('cache is eh-0.3.6.1.1', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.6.1.1') && !k.includes('eh-0.3.2'))"))
+        check('cache is eh-0.3.6.1', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.6.1') && !k.includes('eh-0.3.2'))"))
         check('version shown', (await page.inner_text('#ver')) == 'v0.3.6.1')
         nav = await page.evaluate("[...document.querySelectorAll('#nav button')].map(b=>Math.round(b.getBoundingClientRect().right))")
         check('six tabs still fit 390 px, no sideways scroll', nav[-1] <= 390 and await page.evaluate("document.documentElement.scrollWidth<=390"), nav)

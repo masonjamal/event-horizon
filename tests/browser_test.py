@@ -39,7 +39,7 @@ async def main():
         check('manifest ok', man['display'] == 'standalone' and len(man['icons']) == 3)
         await page.wait_for_function("navigator.serviceWorker.controller || navigator.serviceWorker.ready.then(()=>true)")
         check('service worker active', await page.evaluate("navigator.serviceWorker.ready.then(r=>!!r.active)"))
-        check('cache is the 0.3.0 one and has scene.js', await page.evaluate("caches.keys().then(async k=>k.includes('eh-0.3.6.1.1') && !k.includes('eh-0.2.0') && !!(await (await caches.open('eh-0.3.6.1.1')).match('scene.js')))"))
+        check('cache is the 0.3.0 one and has scene.js', await page.evaluate("caches.keys().then(async k=>k.includes('eh-0.3.6.1') && !k.includes('eh-0.2.0') && !!(await (await caches.open('eh-0.3.6.1')).match('scene.js')))"))
         check('version shown', (await page.inner_text('#ver')) == 'v0.3.6.1')
         for _ in range(10): await page.tap('.scoop')
         check('scoop adds energy', await page.evaluate("__EH.S.res.energy") >= 19)
