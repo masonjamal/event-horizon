@@ -4,8 +4,8 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 4;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.7.1';
+  var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.3.8';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -49,7 +49,7 @@
     ringrelay: { name: 'Photon Ring Relay',        cost: { research: 1800, exotic: 6 },  req: 'xp:shadow', fx: 'Labs x2 research.',                   blurb: 'Pipe the ring light straight into the labs.' },
     cryo:      { name: 'Cryogenic Radiators',      cost: { research: 1600, exotic: 6 },  req: 'xp:hawk',   fx: 'Hull stress -25%, repair x1.5.',      blurb: 'The hole is colder than empty space. Dump your heat into it.' },
     greenhouse:{ name: 'Tidal Greenhouses',        cost: { research: 2200, exotic: 5 },  req: 'xp:tidal',  fx: 'Hydroponics x2 supplies.',            blurb: 'Let the tides stir the nutrient flow for free.' },
-    skirtmap:  { name: 'Skirt Charts',             cost: { research: 3000, exotic: 12 }, req: 'xp:pulse',  fx: 'The Skirt: risk -8%, exotic loot x1.5.', blurb: 'A map of the pulse, drawn by people who were not there.' }
+    skirtmap:  { name: 'Skirt Charts',             cost: { research: 3000, exotic: 12 }, req: 'xp:pulse',  fx: 'The Skirt: risk -8%, Strangelet loot x1.5.', blurb: 'A map of the pulse, drawn by people who were not there.' }
   };
   var UPGRADE_IDS = ['sails', 'lens', 'farmvault', 'shield', 'hawking', 'nano', 'gyro', 'penrose', 'bay2', 'ergo', 'ringrelay', 'cryo', 'greenhouse', 'skirtmap'];
 
@@ -57,16 +57,59 @@
   var ORBITS = [30, 24, 19, 15, 12, 10, 8, 6.5, 5, 4, 3.2, 2.6, 2.1, 1.7];
 
   var DESTS = {
-    debris: { name: 'Debris Field',      desc: 'Old wreckage circling at a safe distance.', dur: 25, risk: 0.05, cost: { supplies: 5,  energy: 20  }, lootSupplies: [8, 14],  lootExotic: [0, 1, 0.25], lootResearch: [0, 0],   unlock: 'bay' },
-    ring:   { name: 'Photon Ring Survey', desc: 'Skim where light itself orbits the hole.',   dur: 60, risk: 0.15, cost: { supplies: 12, energy: 60  }, lootSupplies: [10, 16], lootExotic: [2, 3, 1],    lootResearch: [15, 25], unlock: 'debris1' },
+    debris: { name: 'Debris Field',      desc: 'Old wreckage circling at a safe distance.', dur: 25, risk: 0.05, cost: { supplies: 5,  energy: 20  }, lootSupplies: [8, 14],  lootExotic: [0, 1, 0.25], lootResearch: [0, 0],   lootScrap: [6, 11], unlock: 'bay' },
+    ring:   { name: 'Photon Ring Survey', desc: 'Skim where light itself orbits the hole.',   dur: 60, risk: 0.15, cost: { supplies: 12, energy: 60  }, lootSupplies: [10, 16], lootExotic: [2, 3, 1],    lootResearch: [15, 25], lootLens: [5, 9], unlock: 'debris1' },
     skirt:  { name: 'The Skirt',          desc: 'The edge of the event horizon. Something is signaling.', dur: 90, risk: 0.30, cost: { supplies: 20, energy: 120 }, lootSupplies: [5, 10],  lootExotic: [5, 8, 1],    lootResearch: [40, 70], unlock: 'ring1' }
   };
   var DEST_IDS = ['debris', 'ring', 'skirt'];
 
   var GEAR = {
     tether: { name: 'Tether line',  cost: { supplies: 10 }, risk: -0.10, desc: 'A line back to the station. -10% risk.' },
-    shield: { name: 'Rad shielding', cost: { exotic: 1 },   risk: -0.08, desc: 'Exotic-matter plating. -8% risk.' }
+    shield: { name: 'Rad shielding', cost: { exotic: 1 },   risk: -0.08, desc: 'Strangelet plating. -8% risk.' },
+    // v0.3.8 run kits: bought with supplies per trip. The price grows with Hydroponics output (secs of income, never below min).
+    rations:{ name: 'Rations',       supSecs: 20, min: 40, risk: 0,     fx: 'comes back less tired' },
+    probes: { name: 'Probe swarm',   supSecs: 45, min: 60, risk: 0,     fx: '+30% materials' },
+    charts: { name: 'Star charts',   supSecs: 30, min: 50, risk: -0.06, fx: '-6% risk' }
   };
+  var GEAR_IDS = ['tether', 'shield', 'rations', 'probes', 'charts'];
+
+  // v0.3.8: names shown on screen. Internal keys never change (exotic is displayed as Strangelets).
+  var RES_NAMES = { energy: 'energy', research: 'research', supplies: 'supplies', exotic: 'Strangelets', scrap: 'scrap', lens: 'lens glass' };
+  function resName(k, n) { return k === 'exotic' && n === 1 ? 'Strangelet' : RES_NAMES[k] || k; }
+
+  // ---------- v0.3.8: the Workshop ----------
+  // Three endless lines. Each level: a small output bonus (softcapped), paid with one trip material plus supplies, then pick 1 of 3 parts.
+  var WS = {
+    scoop: { name: 'Scoop Array',  mat: 'scrap',  stat: 'energy',   per: 0.03, m0: 12, mg: 1.22, s0: 300, sg: 1.45 },
+    lens:  { name: 'Lens Works',   mat: 'lens',   stat: 'research', per: 0.03, m0: 8,  mg: 1.22, s0: 400, sg: 1.45 },
+    core:  { name: 'Strange Core', mat: 'exotic', stat: 'all',      per: 0.02, m0: 30, mg: 1.25, s0: 800, sg: 1.45 }
+  };
+  var WS_IDS = ['scoop', 'lens', 'core'];
+  var WS_SOFT = 20;                      // past this many levels the bonus and the cost growth both ease
+  var PART_SOFT = 0.6;                   // summed part bonus per stat counts fully up to +60%, then by square root
+  var PART_MAX = 600;                    // saved parts (far past what the costs allow)
+  var SET_SIZE = 3;                      // every 3 parts with the same tag give a set bonus
+  var PARTS = {      // v = bonus % (rolled x0.8 to x1.2), c = catch %
+    prism:  { name: 'Clear Prism',     tag: 'optics',  stat: 'research', v: 5 },
+    mirror: { name: 'Ground Mirror',   tag: 'optics',  stat: 'research', v: 9,  cStat: 'stress',   c: 4 },
+    coil:   { name: 'Induction Coil',  tag: 'power',   stat: 'energy',   v: 6 },
+    burner: { name: 'Hot Burner',      tag: 'power',   stat: 'energy',   v: 11, cStat: 'supplies', c: -4 },
+    vats:   { name: 'Deep Vats',       tag: 'growth',  stat: 'supplies', v: 7 },
+    graft:  { name: 'Hungry Graft',    tag: 'growth',  stat: 'supplies', v: 12, cStat: 'energy',   c: -3 },
+    plate:  { name: 'Tide Plate',      tag: 'hull',    stat: 'guard',    v: 5 },
+    welder: { name: 'Patch Welder',    tag: 'hull',    stat: 'repair',   v: 10 },
+    claw:   { name: 'Salvage Claw',    tag: 'salvage', stat: 'mats',     v: 8 },
+    rake:   { name: 'Greedy Rake',     tag: 'salvage', stat: 'mats',     v: 14, cStat: 'risk',     c: 2 }
+  };
+  var PART_IDS = ['prism', 'mirror', 'coil', 'burner', 'vats', 'graft', 'plate', 'welder', 'claw', 'rake'];
+  var SETS = { optics: { stat: 'research', v: 4 }, power: { stat: 'energy', v: 4 }, growth: { stat: 'supplies', v: 4 }, hull: { stat: 'repair', v: 8 }, salvage: { stat: 'mats', v: 5 } };
+  var STAT_NAMES = { energy: 'energy', research: 'research', supplies: 'supplies', guard: 'less hull stress', repair: 'hull repair', mats: 'trip materials', stress: 'hull stress', risk: 'trip risk' };
+
+  // ---------- v0.3.8: Overclock ----------
+  // Burn supplies for a boost. Heat fills over 10 minutes and it stops by itself at 100, unless Push is on: then x2, the hull
+  // suffers more and more, and at 150 it breaches. It never pushes while the app is closed.
+  var OC = { boost: 1.5, pushBoost: 2, secs: 600, max: 150, cool: 0.25, supSecs: 180, min: 150, drain: 0.5 };
+  var OC_SYS = ['energy', 'research', 'supplies'];
 
   var RESCUE = {
     tether: { name: 'Tether Haul',  dur: 60, risk: 0.05, cost: { supplies: 12 },              desc: 'Slow and steady. Lowest risk.' },
@@ -230,15 +273,15 @@
       },
       expire: 'a drone hailed the station for ten minutes and then moved on, still talking.',
       choices: [
-        { id: 'trade', label: 'Trade 2 exotic', desc: 'Costs 2 exotic. You get supplies and a tank of energy.', cost: { exotic: 2 }, tag: 'take',
+        { id: 'trade', label: 'Trade 2 Strangelets', desc: 'Costs 2 Strangelets. You get supplies and a tank of energy.', cost: { exotic: 2 }, tag: 'take',
           run: function (s, rng) {
             var g = grant(s, { supplies: 40, energy: sc(s, 'energy', 300, 200) });
-            return { title: 'Trader: deal', text: 'The drone weighed the exotic matter for a long time and paid fairly. ' + g + '.', diary: 'you traded with a ghost and came out ahead. i have been trading with ghosts for a long time. nobody has come out ahead.' };
+            return { title: 'Trader: deal', text: 'The drone weighed the Strangelets for a long time and paid fairly. ' + g + '.', diary: 'you traded with a ghost and came out ahead. i have been trading with ghosts for a long time. nobody has come out ahead.' };
           } },
-        { id: 'haggle', label: 'Haggle (1 exotic)', desc: 'Costs 1 exotic. Might pay off big. Might not.', cost: { exotic: 1 }, tag: 'bold',
+        { id: 'haggle', label: 'Haggle (1 Strangelet)', desc: 'Costs 1 Strangelet. Might pay off big. Might not.', cost: { exotic: 1 }, tag: 'bold',
           run: function (s, rng) {
             if (rng() < 0.45) { var g = grant(s, { exotic: 3, supplies: 20 }); return { title: 'Trader: haggled', text: 'The drone, confused, paid triple. ' + g + '.', diary: 'you haggled with a machine that does not know what money is. it paid triple. i am a little proud.' }; }
-            return { title: 'Trader: no deal', text: 'The drone did not understand the offer and kept the exotic. Nobody is hurt.', diary: 'you haggled and lost. the drone drifted off with your exotic and a very clear conscience.' };
+            return { title: 'Trader: no deal', text: 'The drone did not understand the offer and kept the Strangelet. Nobody is hurt.', diary: 'you haggled and lost. the drone drifted off with your strangelet and a very clear conscience.' };
           } },
         { id: 'decline', label: 'Wave it off', desc: 'Free. The drone moves on.', cost: {}, tag: 'leave',
           run: function (s, rng) { return { title: 'Trader: waved off', text: 'The drone drifts away, still hailing.', diary: 'you waved the drone off. it is still hailing someone, somewhere. it always will be.' }; } }
@@ -283,8 +326,8 @@
     return {
       v: VERSION, gv: GAME_VERSION,
       clock: 0, wall: 0, created: 0,
-      res: { energy: 10, research: 0, supplies: 0, exotic: 0 },
-      total: { energy: 0, research: 0, supplies: 0, exotic: 0 },
+      res: { energy: 10, research: 0, supplies: 0, exotic: 0, scrap: 0, lens: 0 },
+      total: { energy: 0, research: 0, supplies: 0, exotic: 0, scrap: 0, lens: 0 },
       bld: { collector: 0, lab: 0, farm: 0 },
       upg: {}, relics: [],
       orbit: 0, hull: 100, breach: false,
@@ -302,6 +345,8 @@
       obs: { rings: 0, lv: [] },        // Ring Observatory: tiers built, micro level of each
       op: { solved: {}, active: null, frontier: 0 },  // Open Problems
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
+      ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
+      oc: { sys: null, heat: 0, push: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
@@ -335,6 +380,24 @@
   function crewHome(s, id) { return s.crew[id].status === 'ready'; }
   function bayCap(s) { return has(s, 'bay2') ? 2 : 1; }
 
+  function softSum(x) { return x <= PART_SOFT ? x : PART_SOFT * Math.sqrt(x / PART_SOFT); }
+  function partFx(s) {       // summed bonuses (fractions, softcapped), summed catches, tag counts
+    var add = { energy: 0, research: 0, supplies: 0, guard: 0, repair: 0, mats: 0 }, bad = { energy: 0, supplies: 0, stress: 0, risk: 0 }, tags = {}, i, p, d, t;
+    for (i = 0; i < s.ws.parts.length; i++) {
+      p = s.ws.parts[i]; d = PARTS[p.k]; if (!d) continue;
+      add[d.stat] += p.v / 100; tags[d.tag] = (tags[d.tag] || 0) + 1;
+      if (d.cStat) bad[d.cStat] += p.c / 100;
+    }
+    for (t in tags) if (SETS[t]) add[SETS[t].stat] += Math.floor(tags[t] / SET_SIZE) * SETS[t].v / 100;
+    for (i in add) add[i] = softSum(add[i]);
+    bad.energy = Math.max(-0.5, bad.energy); bad.supplies = Math.max(-0.5, bad.supplies);
+    bad.stress = Math.min(1, bad.stress); bad.risk = Math.min(0.15, bad.risk);
+    return { add: add, bad: bad, tags: tags };
+  }
+  function wsEff(L) { return L <= WS_SOFT ? L : WS_SOFT * Math.pow(L / WS_SOFT, 0.6); }
+  function wsBonus(s, line) { return WS[line].per * wsEff(s.ws.lv[line] || 0); }
+  function ocMult(s, sys) { return s.oc.sys === sys ? (s.oc.heat > 100 ? OC.pushBoost : OC.boost) : 1; }
+
   function rates(s) {
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
@@ -342,9 +405,14 @@
     var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * relicMult(s, 'energy') * rg.energy * (1 + perk(s, 'energy')) * pa;
     var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
     var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
+    var pf = partFx(s), all = 1 + wsBonus(s, 'core');
+    em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy');
+    rm *= (1 + wsBonus(s, 'lens')) * all * (1 + pf.add.research) * ocMult(s, 'research');
+    sm *= all * (1 + pf.add.supplies) * (1 + pf.bad.supplies) * ocMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
-    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 + perk(s, 'hullStress'));
-    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair'));
+    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress);
+    if (s.oc.sys && s.oc.heat > 100) drain += OC.drain * (s.oc.heat - 100) / (OC.max - 100);      // pushing past the limit
+    var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair')) * (1 + pf.add.repair);
     return {
       energy: s.bld.collector * milestoneMult(s.bld.collector) * BUILDINGS.collector.rate * em * y * pen,
       research: s.bld.lab * milestoneMult(s.bld.lab) * BUILDINGS.lab.rate * rm * y * pen,
@@ -403,12 +471,21 @@
     if (lead && c.energy) c.energy = Math.ceil(c.energy * CREW[lead].energyCost);
     return c;
   }
-  function gearCost(gear) {
+  function baseSupplyRate(s) { return rates(s).supplies / ocMult(s, 'supplies'); }     // an overclock never changes a price
+  function kitCost(s, id) {
+    var g = GEAR[id];
+    return g.cost ? g.cost : { supplies: Math.ceil(Math.max(g.min, baseSupplyRate(s) * g.supSecs)) };
+  }
+  function gearCost(gear, s) {
     var c = {};
-    if (gear && gear.tether) for (var k in GEAR.tether.cost) c[k] = (c[k] || 0) + GEAR.tether.cost[k];
-    if (gear && gear.shield) for (var k2 in GEAR.shield.cost) c[k2] = (c[k2] || 0) + GEAR.shield.cost[k2];
+    GEAR_IDS.forEach(function (id) {
+      if (!gear || !gear[id]) return;
+      var one = GEAR[id].cost || (s ? kitCost(s, id) : { supplies: GEAR[id].min });
+      for (var k in one) c[k] = (c[k] || 0) + one[k];
+    });
     return c;
   }
+  function matMult(s, gear) { return (1 + partFx(s).add.mats) * (gear && gear.probes ? 1.3 : 1); }
   function addCost(a, b) { var c = {}, k; for (k in a) c[k] = a[k]; for (k in b) c[k] = (c[k] || 0) + b[k]; return c; }
 
   function crewRisk(s, id) {      // personal risk modifier (skill, fatigue, bond, traits)
@@ -422,9 +499,8 @@
   function tripRisk(s, dest, lead, gear) {
     var r = DESTS[dest].risk + crewRisk(s, lead);
     if (dest === 'skirt' && has(s, 'skirtmap')) r -= 0.08;
-    r += perk(s, 'risk');
-    if (gear && gear.tether) r += GEAR.tether.risk;
-    if (gear && gear.shield) r += GEAR.shield.risk;
+    r += perk(s, 'risk') + partFx(s).bad.risk;
+    GEAR_IDS.forEach(function (id) { if (gear && gear[id]) r += GEAR[id].risk; });
     return clamp(r, 0.02, 0.85);
   }
   function riskUnknown(s, dest) { return dest === 'skirt' && !s.flags.firstStrand; }
@@ -518,19 +594,19 @@
     if (!destUnlocked(s, dest)) return no('Destination locked.');
     if (!CREW[lead] || !crewHome(s, lead)) return no('That crew member is not available.');
     if (activeCount(s) >= bayCap(s)) return no('Launch rail is busy.');
-    var cost = addCost(launchCost(s, dest, lead), gearCost(gear));
+    var cost = addCost(launchCost(s, dest, lead), gearCost(gear, s));
     if (!canPay(s, cost)) return no('Not enough resources.');
     pay(s, cost);
     s.crew[lead].status = 'away';
-    s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield });
+    s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts });
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
   }
 
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
-    c.trips++; c.fatigue = clamp(c.fatigue + 22, 0, 100);
-    var gear = { tether: e.tether, shield: e.shield };
+    c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? 10 : 22), 0, 100);
+    var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts };
     var forced = riskUnknown(s, e.dest);
     var risk = tripRisk(s, e.dest, e.lead, gear);
     var fail = forced || rng() < risk;
@@ -545,11 +621,18 @@
     }
     if (e.dest === 'skirt' && has(s, 'skirtmap') && exo) exo = Math.round(exo * 1.5);
     if (exo && perk(s, 'lootExotic')) exo = Math.max(exo, Math.round(exo * (1 + perk(s, 'lootExotic'))));
+    var mm = matMult(s, gear);
+    if (exo && mm > 1) exo = Math.round(exo * mm);
+    var scr = d.lootScrap ? Math.round(rint(rng, d.lootScrap[0], d.lootScrap[1]) * loot * mult * mm) : 0;
+    var lns = d.lootLens ? Math.round(rint(rng, d.lootLens[0], d.lootLens[1]) * loot * mult * mm) : 0;
     var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * mult) : 0;
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
+    if (scr) gain(s, 'scrap', scr); if (lns) gain(s, 'lens', lns);
     var parts = [];
     if (sup) parts.push('+' + sup + ' supplies');
-    if (exo) parts.push('+' + exo + ' exotic');
+    if (exo) parts.push('+' + exo + ' ' + resName('exotic', exo));
+    if (scr) parts.push('+' + scr + ' scrap');
+    if (lns) parts.push('+' + lns + ' lens glass');
     if (res) parts.push('+' + res + ' research');
     var summary = parts.join(', ') || 'nothing';
 
@@ -559,7 +642,7 @@
       event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
       diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
       if (e.dest === 'debris' && s.trips.debris === 1) {
-        event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered. The Photon Ring Survey is now open: more exotic matter, and real data.');
+        event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered. The Photon Ring Survey is now open: more Strangelets, and real data.');
       }
       if (e.dest === 'ring' && s.trips.ring === 1) {
         s.flags.skirtSignal = true;
@@ -583,18 +666,20 @@
 
   // v0.3.1+: what a trip pays, as ranges, mirroring resolveExpedition (so the plan card can show how rewards scale).
   // mods lists the multipliers that apply right now, for display.
-  function tripLoot(s, dest, lead) {
+  function tripLoot(s, dest, lead, gear) {
     var d = DESTS[dest], loot = lead && CREW[lead] ? CREW[lead].loot : 1, mods = [], pe = perk(s, 'lootExotic');
-    var skirtMap = dest === 'skirt' && has(s, 'skirtmap');
+    var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear);
+    function matOf(r) { return r ? [Math.round(r[0] * loot * mm), Math.round(r[1] * loot * mm)] : null; }
     function exoOf(x) {
       var v = Math.round(x * loot);
       if (v && skirtMap) v = Math.round(v * 1.5);
       if (v && pe) v = Math.max(v, Math.round(v * (1 + pe)));
+      if (v && mm > 1) v = Math.round(v * mm);
       return v;
     }
     var out = {
       sup: [Math.round(d.lootSupplies[0] * loot), Math.round(d.lootSupplies[1] * loot)],
-      exo: null, res: d.lootResearch[1] > 0 ? [d.lootResearch[0], d.lootResearch[1]] : null, fail: 0.35, mods: mods
+      exo: null, res: d.lootResearch[1] > 0 ? [d.lootResearch[0], d.lootResearch[1]] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
     };
     if (d.lootExotic[1] > 0) {
       var ch = d.lootExotic[2], lo = exoOf(d.lootExotic[0]), hi = exoOf(d.lootExotic[1]);
@@ -602,8 +687,9 @@
       out.exo = { min: ch >= 1 ? lo : 0, max: hi, chance: Math.min(1, ch) };
     }
     if (lead && loot !== 1) mods.push(CREW[lead].name + ' \u00d7' + loot + ' loot');
-    if (skirtMap) mods.push('Skirt Charts \u00d71.5 exotic');
-    if (pe) mods.push('Exotic loot +' + Math.round(pe * 100) + '%');
+    if (skirtMap) mods.push('Skirt Charts \u00d71.5 Strangelets');
+    if (pe) mods.push('Strangelet loot +' + Math.round(pe * 100) + '%');
+    if (mm > 1) mods.push('Materials +' + Math.round((mm - 1) * 100) + '%');
     return out;
   }
 
@@ -705,7 +791,7 @@
   function sc(s, key, secs, min) { return Math.max(min, Math.round(rates(s)[key] * secs)); }
   function grant(s, g) {
     var parts = [];
-    ['energy', 'research', 'supplies', 'exotic'].forEach(function (k) { if (g[k] > 0) { gain(s, k, g[k]); parts.push('+' + g[k] + ' ' + k); } });
+    ['energy', 'research', 'supplies', 'exotic'].forEach(function (k) { if (g[k] > 0) { gain(s, k, g[k]); parts.push('+' + g[k] + ' ' + resName(k, g[k])); } });
     return parts.join(', ');
   }
   function hit(s, n) {      // event damage: never below HULL_FLOOR, so an event can not cause a breach by itself
@@ -917,7 +1003,7 @@
   function tuneAll(s, dry) {
     if (!deepOpen(s)) return { n: 0 };
     var t = dry ? Object.create(s) : s, n = s.obs.rings, mm = microMax(s), cost = [], i, count = 0;
-    if (dry) { t.res = { energy: s.res.energy, research: s.res.research, supplies: s.res.supplies, exotic: s.res.exotic }; t.obs = { rings: n, lv: s.obs.lv.slice() }; }
+    if (dry) { t.res = { energy: s.res.energy, research: s.res.research, supplies: s.res.supplies, exotic: s.res.exotic, scrap: s.res.scrap, lens: s.res.lens }; t.obs = { rings: n, lv: s.obs.lv.slice() }; }
     for (i = 0; i < n; i++) cost[i] = (t.obs.lv[i] || 0) < mm ? microCost(t, i) : null;
     while (count < 4000) {
       var best = -1;
@@ -960,7 +1046,8 @@
   }
   // Everything you can afford right now (for the "while you were away" note).
   function affordNow(s) {
-    var o = { mods: [], upgrades: 0, orbit: false, experiments: 0, ring: false, tunes: 0, problems: [] }, i;
+    var o = { mods: [], upgrades: 0, orbit: false, experiments: 0, ring: false, tunes: 0, problems: [], workshop: 0 }, i;
+    WS_IDS.forEach(function (id) { if (wsCanBuy(s, id).ok) o.workshop++; });
     BUILDING_IDS.forEach(function (id) { var n = maxBuyable(s, id); if (n > 0) o.mods.push({ id: id, n: n }); });
     UPGRADE_IDS.forEach(function (id) { if (upgradeVisible(s, id) && canPay(s, UPGRADES[id].cost)) o.upgrades++; });
     var oc = orbitCost(s); o.orbit = !!oc && canPay(s, oc);
@@ -983,7 +1070,7 @@
     area:     { name: 'The Area Theorem', req: [], any: null, excl: [], cost: { research: 2000000 }, dur: 7200, fx: { hullStress: -0.15 }, perk: 'Hull stress -15%.',
       blurb: 'A horizon can grow but never shrink, like a bank balance that cannot be spent.',
       line: 'The area never shrinks. That is why it behaves like entropy. We have decided to find this reassuring.' },
-    censor:   { name: 'Cosmic Censorship', req: [], any: null, excl: [], cost: { research: 2000000, exotic: 4 }, dur: 9000, fx: { lootExotic: 0.2 }, perk: 'Exotic loot +20%.',
+    censor:   { name: 'Cosmic Censorship', req: [], any: null, excl: [], cost: { research: 2000000, exotic: 4 }, dur: 9000, fx: { lootExotic: 0.2 }, perk: 'Strangelet loot +20%.',
       blurb: 'Does every singularity hide behind a horizon? Penrose guessed yes. Nobody has proved it.',
       line: 'Nobody has proved it, and nobody has seen a counterexample. We have written "probably" in the margin in pen.' },
     bekenstein: { name: 'The Bekenstein Bound', req: ['nohair'], any: null, excl: ['page'], cost: { research: 10000000, exotic: 15 }, dur: 28800, fx: { microCost: -0.25 }, perk: 'Micro-upgrades 25% cheaper. Closes The Page Curve.',
@@ -1001,7 +1088,7 @@
     weak:     { name: 'Weak Censorship', req: ['censor'], any: null, excl: ['naked'], cost: { research: 10000000, exotic: 20 }, dur: 28800, fx: { risk: -0.04 }, perk: 'Expedition risk -4%. Closes Naked Singularities.',
       blurb: 'Singularities may exist, but only ever behind a horizon, where they cannot hurt your science.',
       line: 'Whatever the singularity is, it stays behind a door. Rook has asked that the door stay shut. We have agreed.' },
-    naked:    { name: 'Naked Singularities', req: ['censor'], any: null, excl: ['weak'], cost: { research: 10000000, exotic: 20 }, dur: 28800, fx: { lootExotic: 0.3, risk: 0.03 }, perk: 'Exotic loot +30%, expedition risk +3%. Closes Weak Censorship.',
+    naked:    { name: 'Naked Singularities', req: ['censor'], any: null, excl: ['weak'], cost: { research: 10000000, exotic: 20 }, dur: 28800, fx: { lootExotic: 0.3, risk: 0.03 }, perk: 'Strangelet loot +30%, expedition risk +3%. Closes Weak Censorship.',
       blurb: 'What if the singularity were bare? Light from it would reach us, and so would the questions.',
       line: 'If one exists, you could watch physics break in real time. Pip has asked for the first row.' },
     paradox:  { name: 'The Information Paradox', req: [], any: ['bekenstein', 'page'], excl: [], cost: { research: 50000000, exotic: 60 }, dur: 72000, fx: { research: 0.25 }, perk: 'Research +25%.',
@@ -1091,6 +1178,114 @@
     diary(s, 'The Faculty solved ' + OP[a.id].name + '. ' + OP[a.id].line, true, 'faculty');
   }
 
+  // ---------- v0.3.8: Workshop actions ----------
+  function wsOpen(s) { return s.trips.debris >= 1 || s.trips.ring >= 1 || s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core > 0; }
+  function wsLineOpen(s, line) { return line === 'scoop' ? wsOpen(s) : line === 'lens' ? s.trips.debris >= 1 || s.ws.lv.lens > 0 : s.trips.ring >= 1 || s.ws.lv.core > 0; }
+  function wsCost(s, line) {
+    var w = WS[line], L = s.ws.lv[line] || 0, a = Math.min(L, WS_SOFT), b = Math.max(0, L - WS_SOFT), c = {};
+    c[w.mat] = big(Math.ceil(w.m0 * Math.pow(w.mg, a) * Math.pow(1.12, b)));
+    c.supplies = big(Math.ceil(w.s0 * Math.pow(w.sg, a) * Math.pow(1.2, b)));
+    return c;
+  }
+  function rollOffer(rng) {       // 3 different parts, at least one with no catch
+    var pool = PART_IDS.slice(), ids = [], i;
+    var clean = pool.filter(function (k) { return !PARTS[k].cStat; });
+    ids.push(clean[Math.floor(rng() * clean.length) % clean.length]);
+    pool.splice(pool.indexOf(ids[0]), 1);
+    while (ids.length < 3) { i = Math.floor(rng() * pool.length) % pool.length; ids.push(pool.splice(i, 1)[0]); }
+    var at = Math.floor(rng() * 3) % 3, t = ids[0]; ids[0] = ids[at]; ids[at] = t;
+    return ids.map(function (k) {
+      var d = PARTS[k], roll = 0.8 + rng() * 0.4, o = { k: k, v: Math.max(1, Math.round(d.v * roll)) };
+      if (d.cStat) o.c = d.c;
+      return o;
+    });
+  }
+  function wsCanBuy(s, line) {
+    if (!WS[line] || !wsLineOpen(s, line)) return no('Not available yet.');
+    if (s.ws.offer) return no('Pick a part first.');
+    if (!canPay(s, wsCost(s, line))) return no('Not enough resources.');
+    return ok();
+  }
+  function wsBuy(s, line, rng) {
+    var c = wsCanBuy(s, line);
+    if (!c.ok) return c;
+    pay(s, wsCost(s, line));
+    s.ws.lv[line] = (s.ws.lv[line] || 0) + 1;
+    s.ws.offer = { line: line, list: rollOffer(rng || defaultRng) };
+    if (!s.flags.firstWorkshop) { s.flags.firstWorkshop = true; diary(s, 'you have opened a workshop and started bolting other people\'s wreckage to your own walls. i approve of recycling. i invented it.'); }
+    return ok(WS[line].name + ' level ' + s.ws.lv[line] + '. Pick a part.');
+  }
+  function wsPick(s, i) {
+    var o = s.ws.offer;
+    if (!o || !o.list[i]) return no('Nothing to pick.');
+    s.ws.parts.push(o.list[i]); if (s.ws.parts.length > PART_MAX) s.ws.parts.shift();
+    s.ws.offer = null;
+    return ok(PARTS[o.list[i].k].name + ' fitted.');
+  }
+  function partText(p) {
+    var d = PARTS[p.k];
+    return '+' + p.v + '% ' + STAT_NAMES[d.stat] + (d.cStat ? ', ' + (p.c > 0 ? '+' : '') + p.c + '% ' + STAT_NAMES[d.cStat] : '');
+  }
+
+  // ---------- v0.3.8: Overclock ----------
+  function ocCost(s) { return { supplies: Math.ceil(Math.max(OC.min, baseSupplyRate(s) * OC.supSecs)) }; }
+  function ocCanStart(s, sys) {
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (OC_SYS.indexOf(sys) < 0) return no('Unknown system.');
+    if (s.oc.sys) return no('Already overclocking.');
+    if (s.oc.heat > 0) return no('Still cooling down.');
+    if (s.breach) return no('Patch the hull first.');
+    if (!canPay(s, ocCost(s))) return no('Not enough supplies.');
+    return ok();
+  }
+  function ocStart(s, sys) {
+    var c = ocCanStart(s, sys);
+    if (!c.ok) return c;
+    pay(s, ocCost(s));
+    s.oc.sys = sys; s.oc.push = false;
+    if (!s.flags.firstOverclock) { s.flags.firstOverclock = true; diary(s, 'something on the station is running much hotter than it was built to. i know the feeling.'); }
+    return ok('Overclocking ' + sys + '.');
+  }
+  function ocStop(s) { if (!s.oc.sys) return no('Nothing is overclocked.'); s.oc.sys = null; s.oc.push = false; return ok('Overclock off. Cooling.'); }
+  function ocPush(s) {
+    if (!s.oc.sys) return no('Nothing is overclocked.');
+    s.oc.push = !s.oc.push;
+    if (!s.oc.push && s.oc.heat >= 100) { s.oc.sys = null; return ok('Overclock off. Cooling.'); }
+    return ok(s.oc.push ? 'Push armed: past 100 heat it keeps going, x2, and the hull pays.' : 'Push off: it stops at 100 heat.');
+  }
+  function breachNow(s, why) {
+    if (s.breach) return;
+    s.hull = 0; s.breach = true;
+    event(s, 'breach_' + s.nextId++, 'Hull breach', why + ' Production is down to 30% until repairs reach 30 hull. Nobody is hurt. Supplies fix it.');
+    diary(s, 'you pushed it until something gave. it was the hull. it usually is.');
+  }
+  function ocTick(s, h, live) {
+    var o = s.oc;
+    if (!o.sys) { if (o.heat > 0) o.heat = Math.max(0, o.heat - OC.cool * h); return; }
+    if (!live) o.push = false;                        // never push while the app is closed
+    if (s.breach) { o.sys = null; o.push = false; return; }
+    o.heat += h * 100 / OC.secs;
+    if (!o.push && o.heat >= 100 - 1e-6) { o.heat = 100; o.sys = null; }
+    else if (o.heat >= OC.max - 1e-6) { o.heat = OC.max; o.sys = null; o.push = false; breachNow(s, 'The overclock ran too hot and the hull split.'); }
+  }
+
+  // v0.3.7.1 -> v0.3.8 save upgrade (schema v5): materials, Workshop and Overclock. Missing fields come from newState(); junk is repaired.
+  function migrateV5(s, o) {
+    var w = s.ws && typeof s.ws === 'object' && !Array.isArray(s.ws) ? s.ws : {}, lv = w.lv && typeof w.lv === 'object' ? w.lv : {};
+    function int(x, hi) { x = Math.floor(Number(x)); return isFinite(x) && x > 0 ? Math.min(x, hi) : 0; }
+    function good(p) { return !!p && !!PARTS[p.k] && isFinite(p.v) && (!PARTS[p.k].cStat || isFinite(p.c)); }
+    var parts = (Array.isArray(w.parts) ? w.parts : []).filter(good).slice(-PART_MAX);
+    var off = w.offer && WS[w.offer.line] && Array.isArray(w.offer.list) ? w.offer.list.filter(good) : [];
+    s.ws = { lv: { scoop: int(lv.scoop, 2000), lens: int(lv.lens, 2000), core: int(lv.core, 2000) }, parts: parts, offer: off.length ? { line: w.offer.line, list: off } : null };
+    var c = s.oc && typeof s.oc === 'object' ? s.oc : {}, heat = Number(c.heat);
+    s.oc = { sys: OC_SYS.indexOf(c.sys) >= 0 ? c.sys : null, heat: isFinite(heat) && heat > 0 ? Math.min(heat, OC.max) : 0, push: c.push === true };
+    ['res', 'total'].forEach(function (g) { ['scrap', 'lens'].forEach(function (k) { if (!isFinite(s[g][k]) || s[g][k] < 0) s[g][k] = 0; }); });
+    if (o && o.gv && o.v === 4 && s.clock > 30 && !s.flags['whatsnew_0.3.8']) {
+      s.flags['whatsnew_0.3.8'] = true;
+      diary(s, 'the station has been updated to 0.3.8. there is a workshop now, trips bring back scrap and lens glass, and the exotic stuff is called strangelets. nothing you had was touched.', true);
+    }
+  }
+
   // v0.2.0 -> v0.3.0 save upgrade: add the Ring Observatory and Open Problems, repair anything odd, and leave one quiet note (no popup).
   function migrateV3(s, o) {
     var nd = newState();
@@ -1170,6 +1365,7 @@
   function step(s, h, rng, live) {
     s.clock += h;
     var r = rates(s);
+    ocTick(s, h, live !== false);
     gain(s, 'energy', r.energy * h);
     gain(s, 'research', r.research * h);
     gain(s, 'supplies', r.supplies * h);
@@ -1284,6 +1480,7 @@
     migrateV2(s, o);
     migrateV3(s, o);
     migrateV4(s, o);
+    migrateV5(s, o);
     sanitize(s);
     return s;
   }
@@ -1327,6 +1524,9 @@
     launch: launch, startRescue: startRescue, decode: decode, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
+    WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,
+    partFx: partFx, partText: partText, wsOpen: wsOpen, wsLineOpen: wsLineOpen, wsCost: wsCost, wsBonus: wsBonus, wsCanBuy: wsCanBuy, wsBuy: wsBuy, wsPick: wsPick,
+    ocCost: ocCost, ocCanStart: ocCanStart, ocStart: ocStart, ocStop: ocStop, ocPush: ocPush, kitCost: kitCost, matMult: matMult,
     XP: XP, XP_IDS: XP_IDS, EVENTS: EVENTS, EVENT_IDS: EVENT_IDS, EVENT_GAP: EVENT_GAP, EVENT_EXPIRE: EVENT_EXPIRE, HULL_FLOOR: HULL_FLOOR, TALLY_LINES: TALLY_LINES,
     eventChoices: eventChoices, chooseEvent: chooseEvent, fireEvent: fireEvent,
     RING: RING, OP: OP, OP_IDS: OP_IDS, FRONTIER: FRONTIER, BIG: BIG,

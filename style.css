@@ -189,3 +189,11 @@ body.nointro #intro { display: none; }
 #zbar button:hover, #zbar button:focus-visible { opacity: 1; color: var(--text); }
 #zbar button[aria-pressed="true"] { opacity: 1; color: var(--accent); border-color: var(--accent); }
 #stage.zoomed #scene { cursor: grab; }
+
+/* v0.3.8: Workshop, Overclock, Strangelets label */
+.chips.seg { margin: 0 0 10px; } .chips.seg .pick { flex: 1; text-align: center; }
+.mats > div { flex: 1; text-align: center; } .mats b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; } .mats small { display: block; font-size: 11px; }
+.offer .tag { margin-left: 4px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; } .tags .tag { margin-left: 0; }
+.bar.heat i { background: var(--accent); } .bar.heat.fat i { background: var(--warn); } .bar.heat.low i { background: var(--bad); }
+@media (max-width: 440px) { #res .chip { padding: 6px 5px; } #res .chip small { font-size: 9.5px; letter-spacing: 0; } }

@@ -118,7 +118,7 @@ async def run_size(b, w, h):
     check(tag + 'zoom saved in localStorage (eh_scene_view_v1)', stored is not None and abs(stored['z'] - v1['z']) < 0.01, stored)
     await page.evaluate("__EH.scene.view(); localStorage.setItem('eh_save_probe','1')")
     savetxt = await page.evaluate("localStorage.getItem('eh_save_v1')||''")
-    check(tag + 'save has no zoom fields, schema untouched', 'scene' not in json.loads(savetxt) and json.loads(savetxt)['v'] == sver == 4 and await page.evaluate("JSON.stringify(Object.keys(__EH.S).sort())") == keys0)
+    check(tag + 'save has no zoom fields, schema untouched', 'scene' not in json.loads(savetxt) and json.loads(savetxt)['v'] == sver == 5 and await page.evaluate("JSON.stringify(Object.keys(__EH.S).sort())") == keys0)
     await page.reload(); await page.wait_for_selector('#zbar'); await page.wait_for_timeout(900)
     v2 = await view(page)
     check(tag + 'zoom remembered after a reload', abs(v2['z'] - v1['z']) < 0.01 and abs(v2['fx'] - v1['fx']) < 0.01, [v1, v2])

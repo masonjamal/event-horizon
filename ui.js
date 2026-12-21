@@ -14,7 +14,8 @@
   function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
-  var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
+  var sel = { dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, resc: {} };
+  var stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- util ----------
@@ -41,7 +42,7 @@
   function pct(x) { return Math.round(x * 100) + '%'; }
   function costStr(c) {
     var out = [];
-    for (var k in c) out.push(fmt(Math.ceil(c[k])) + ' ' + k);
+    for (var k in c) out.push(fmt(Math.ceil(c[k])) + ' ' + E.resName(k, Math.ceil(c[k])));
     return out.join(' + ');
   }
   function toast(msg) {
@@ -131,11 +132,14 @@
         if (S.set.qty === '10') return S.res.energy >= E.buildingCostN(S, p[1], 10);
         return S.res.energy >= E.buildingCost(S, p[1]);
       case 'tuneall': return tuneCount() > 0;
+      case 'ws': return E.wsCanBuy(S, p[1]).ok;
+      case 'wp': return Date.now() >= wsArm;
+      case 'oc': return E.ocCanStart(S, p[1]).ok;
       case 'u': return E.canPay(S, E.UPGRADES[p[1]].cost);
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
       case 'launch': return !!sel.lead && E.crewHome(S, sel.lead) && E.destUnlocked(S, sel.dest) && S.expeds.length < E.bayCap(S) &&
-        E.canPay(S, E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel())));
+        E.canPay(S, E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S)));
       case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.RESCUE[p[2]].cost);
       case 'dec': return S.res.research >= E.decodeCost(S);
       case 'xp': return E.xpCanStart(S, p[1]).ok;
@@ -151,11 +155,13 @@
     }
     return true;
   }
-  function gearSel() { return { tether: sel.tether, shield: sel.shield }; }
+  function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); return g; }
   function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
   function lootText(l) {
     var o = [rng2(l.sup) + ' supplies'];
-    if (l.exo) o.push((l.exo.chance < 1 ? rng2([l.exo.min, l.exo.max]) + ' exotic (' + Math.round(l.exo.chance * 100) + '% chance)' : rng2([l.exo.min, l.exo.max]) + ' exotic'));
+    if (l.scrap) o.push(rng2(l.scrap) + ' scrap');
+    if (l.lens) o.push(rng2(l.lens) + ' lens glass');
+    if (l.exo) o.push((l.exo.chance < 1 ? rng2([l.exo.min, l.exo.max]) + ' Strangelets (' + Math.round(l.exo.chance * 100) + '% chance)' : rng2([l.exo.min, l.exo.max]) + ' Strangelets'));
     if (l.res) o.push(rng2(l.res) + ' research');
     return o.join(' \u00b7 ');
   }
@@ -167,6 +173,12 @@
       case 'research': return fmt(S.res.research);
       case 'supplies': return fmt(S.res.supplies);
       case 'exotic': return fmt(S.res.exotic);
+      case 'mat': return fmt(S.res[p[1]]);
+      case 'oct':
+        if (S.oc.sys) return 'Boosting ' + S.oc.sys + ' \u00d7' + (S.oc.heat > 100 ? E.OC.pushBoost : E.OC.boost) + ' \u00b7 heat ' + Math.floor(S.oc.heat) + (S.oc.heat > 100 ? ' \u00b7 breach at ' + E.OC.max : '') +
+          (!S.oc.push ? ' \u00b7 stops in ' + fmtTime((100 - S.oc.heat) / 100 * E.OC.secs) : ' \u00b7 push armed');
+        return S.oc.heat > 0 ? 'Cooling: heat ' + Math.ceil(S.oc.heat) + ' \u00b7 ready in ' + fmtTime(S.oc.heat / E.OC.cool) : 'Cold and ready. ' + costStr(E.ocCost(S)) + ' per run, 10 minutes.';
+      case 'kit': return costStr(E.kitCost(S, p[1]));
       case 'rate': return r[p[1]] > 0 ? '+' + fmtRate(r[p[1]]) + '/s' : '\u00a0';
       case 'brate': var b = E.BUILDINGS[p[1]]; return b.res + ' +' + fmtRate(E.moduleRate(S, p[1])) + '/s each';
       case 'ms': var mn = S.bld[p[1]], mm = E.milestoneMult(mn); return (mm > 1 ? 'Milestone bonus \u00d7' + mm : 'No milestone bonus yet') + ' \u00b7 next at ' + E.milestoneNext(mn) + ' owned: \u00d7' + (mm * 2) + ' (' + (E.milestoneNext(mn) - mn) + ' to go)';
@@ -189,7 +201,7 @@
         var d = E.DESTS[sel.dest];
         var unknown = E.riskUnknown(S, sel.dest);
         var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel()));
-        return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel()))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
+        return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
       case 'xpt': var xa = E.xpRunning(S, p[1]); return xa ? fmtTime(xa.end - S.clock) + ' left' : '';
       case 'opt': return S.op.active ? fmtTime(S.op.active.end - S.clock) + ' left' : '';
       case 'ringb': return ringBonusText();
@@ -204,8 +216,8 @@
       case 'mcost': return 'Tune \u00b7 ' + costStr(E.microCost(S, +p[1]));
       case 'tuneall': var tn = tuneCount(); return tn + ' tune-up' + (tn === 1 ? '' : 's');
       case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
-      case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead));
-      case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
+      case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead, gearSel()));
+      case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead, gearSel()); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
       case 'clk': return 'SYS T+ ' + fmtTime(S.clock);
       case 'yieldl': return 'yield ' + '\u00d7' + r.yield.toFixed(2);
       case 'stressl': return 'hull ' + (S.breach ? 'BREACH' : (r.drain > 0 ? '-' + (r.drain * 60).toFixed(2) + '/min' : 'steady')) + ' \u00b7 repair +' + (r.repair * 60).toFixed(1) + '/min';
@@ -219,6 +231,7 @@
     switch (p[0]) {
       case 'hull': return S.hull / 100;
       case 'fat': return S.crew[p[1]].fatigue / 100;
+      case 'oc': return S.oc.heat / E.OC.max;
       case 'exp': for (i = 0; i < S.expeds.length; i++) { var e = S.expeds[i]; if (e.id == p[1]) return (S.clock - e.start) / (e.end - e.start); } return 0;
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
       case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
@@ -290,6 +303,7 @@
       var p = n[i].parentNode;
       var k = n[i].getAttribute('data-bar').split(':')[0];
       if (k === 'hull') p.className = 'bar hull' + (S.hull < 30 ? ' low' : '');
+      if (k === 'oc') p.className = 'bar heat' + (S.oc.heat > 100 ? ' low' : S.oc.heat > 75 ? ' fat' : '');
       if (k === 'fat') p.className = 'bar' + (v > 0.6 ? ' fat' : '');
     }
     n = document.querySelectorAll('[data-can]');
@@ -304,7 +318,7 @@
 
   // ---------- render ----------
   function chip(label, key) { return '<div class="chip"><small>' + label + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
-  function renderRes() { $('res').innerHTML = chip('Energy', 'energy') + chip('Research', 'research') + chip('Supplies', 'supplies') + chip('Exotic', 'exotic'); }
+  function renderRes() { $('res').innerHTML = chip('Energy', 'energy') + chip('Research', 'research') + chip('Supplies', 'supplies') + chip('Strangelets', 'exotic'); }
 
   var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Diary'], ['more', '\u22ef', 'More']];
   function renderNav() {
@@ -317,6 +331,15 @@
 
   function pStation() {
     var h = '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>';
+    if (E.wsOpen(S)) {
+      if (!isWide()) {
+        h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Station'], ['ws', 'Workshop' + (S.ws.offer ? ' \u2022 pick' : '')]].map(function (v) {
+          return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
+        }).join('') + '</div>' + (stView === 'ws' ? '' : h);
+        if (stView === 'ws') return h + pWorkshop();
+      }
+      h += pOverclock();
+    }
     h += '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
       return '<button class="pick mini' + (S.set.qty === q[0] ? ' on' : '') + '" data-act="qty" data-id="' + q[0] + '" aria-pressed="' + (S.set.qty === q[0]) + '">' + q[1] + '</button>';
@@ -342,6 +365,46 @@
     h += pExperiments();
     h += '<button class="btn alt" data-act="cats">\ud83d\udc08\u200d\u2b1b Nami &amp; Jinx</button>';
     return h;
+  }
+
+  // ---------- v0.3.8: Workshop and Overclock ----------
+  var LINE_FX = { scoop: 'energy', lens: 'research', core: 'all output' };
+  function pWorkshop() {
+    var fx = E.partFx(S), h = '<h2>Workshop</h2><div class="card"><div class="row mats">' +
+      [['scrap', 'Scrap', 'Debris Field'], ['lens', 'Lens glass', 'Photon Ring'], ['exotic', 'Strangelets', 'The Skirt']].map(function (m) {
+        return '<div><small class="muted">' + m[1] + '</small><b data-bind="mat:' + m[0] + '"></b><small class="muted">' + m[2] + '</small></div>';
+      }).join('') + '</div></div>';
+    if (S.ws.offer) {
+      h += '<div class="card next offer"><b>Pick one part</b> <span class="muted small">for ' + E.WS[S.ws.offer.line].name + '</span>' + S.ws.offer.list.map(function (p, i) {
+        var d = E.PARTS[p.k];
+        return '<button class="btn choice" data-act="wspick" data-id="' + i + '" data-can="wp"><b>' + d.name + '</b> <span class="tag">' + d.tag + '</span><br><span class="small">' + E.partText(p) + '</span></button>';
+      }).join('') + '</div>';
+    }
+    E.WS_IDS.forEach(function (id) {
+      var w = E.WS[id], lv = S.ws.lv[id] || 0;
+      if (!E.wsLineOpen(S, id)) { h += '<div class="card dimcard muted small">\u25cb ' + w.name + ' \u2014 opens after a ' + (id === 'lens' ? 'Debris Field' : 'Photon Ring') + ' trip</div>'; return; }
+      h += '<div class="card"><div class="row"><div><b>' + w.name + '</b> <span class="muted small">level ' + lv + '</span><div class="muted small">' + LINE_FX[id] + ' +' + Math.round(E.wsBonus(S, id) * 100) + '% now' + (lv >= 20 ? ' (softcapped)' : '') + '</div></div></div>' +
+        '<button class="btn" data-act="wsbuy" data-id="' + id + '" data-can="ws:' + id + '">Level up \u00b7 ' + costStr(E.wsCost(S, id)) + '</button></div>';
+    });
+    if (S.ws.parts.length) {
+      var tags = Object.keys(E.SETS).filter(function (t) { return fx.tags[t]; }).map(function (t) {
+        var n = fx.tags[t], sets = Math.floor(n / E.SET_SIZE);
+        return '<span class="tag' + (sets ? ' good' : '') + '">' + t + ' ' + n + (sets ? ' \u00b7 set +' + sets * E.SETS[t].v + '%' : ' \u00b7 ' + (E.SET_SIZE - n) + ' more for a set') + '</span>';
+      }).join(' ');
+      var tot = [];
+      [['energy', fx.add.energy + fx.bad.energy], ['research', fx.add.research], ['supplies', fx.add.supplies + fx.bad.supplies], ['guard', fx.add.guard], ['repair', fx.add.repair], ['mats', fx.add.mats], ['stress', fx.bad.stress], ['risk', fx.bad.risk]].forEach(function (t) {
+        if (Math.abs(t[1]) > 0.001) tot.push((t[1] > 0 ? '+' : '') + Math.round(t[1] * 100) + '% ' + E.STAT_NAMES[t[0]]);
+      });
+      h += '<div class="card"><b>Fitted parts</b> <span class="muted small">' + S.ws.parts.length + '</span><div class="small" style="margin-top:4px">' + tot.join(' \u00b7 ') + '</div><div class="tags">' + tags + '</div></div>';
+    }
+    return h;
+  }
+  function pOverclock() {
+    var h = '<div class="card oc"><b>Overclock</b> <span class="muted small">burn supplies for a boost</span><div class="small" style="margin-top:4px" data-bind="oct"></div><div class="bar heat"><i data-bar="oc"></i></div>';
+    if (S.oc.sys) h += '<div class="chips"><button class="pick mini" data-act="ocstop">Stop</button><button class="pick mini' + (S.oc.push ? ' on' : '') + '" data-act="ocpush" aria-pressed="' + S.oc.push + '">Push past the limit</button></div>' +
+      (S.oc.push ? '<div class="small" style="color:var(--warn);margin-top:4px">Past 100 heat: \u00d72, rising hull stress, and a breach at 150.</div>' : '');
+    else h += '<div class="chips">' + E.OC_SYS.map(function (k) { return '<button class="pick mini" data-act="ocstart" data-id="' + k + '" data-can="oc:' + k + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>';
+    return h + '</div>';
   }
 
   function pExperiments() {
@@ -376,7 +439,7 @@
     var r = E.rates(S), worst = 0, miss = [];
     for (var k in c) {
       var need = c[k] - S.res[k]; if (need <= 1e-9) continue;
-      if (k === 'exotic' || !(r[k] > 0)) { miss.push(fmt(need) + ' more ' + k); continue; }
+      if (k === 'exotic' || !(r[k] > 0)) { miss.push(fmt(need) + ' more ' + E.resName(k, need)); continue; }
       worst = Math.max(worst, need / r[k]);
     }
     if (miss.length) return 'needs ' + miss.join(', ') + (worst > 0 ? ' (and ' + fmtTime(worst) + ' of income)' : '');
@@ -478,7 +541,7 @@
     return h;
   }
   function pDeep() {
-    if (!S.flags.deep) return '<div class="card muted">Nothing this deep yet. Bring back some exotic matter and keep the labs running.</div>';
+    if (!S.flags.deep) return '<div class="card muted">Nothing this deep yet. Bring back some Strangelets and keep the labs running.</div>';
     var nx = nextUp();
     var h = '<div class="card next"><div class="muted small" data-bind="nexthd"></div><div class="small" data-bind="next"></div>' + (nx && nx.pinned ? '<div class="bar"><i data-bar="next"></i></div>' : '') +
       '<button class="btn go" data-act="next" data-can="next">Do it</button></div>';
@@ -495,7 +558,7 @@
     var answered = Math.max(0, S.ev.count - S.ev.missed - (S.ev.pending ? 1 : 0));
     var rows = [['Time played', fmtLong(S.clock)], ['Rings built', String(S.obs.rings)],
       ['Open Problems solved', String(E.opSolvedCount(S)) + (S.op.frontier ? ' +' + S.op.frontier : '')], ['Rescues', String(S.rescues)],
-      ['Expeditions', String(trips)], ['Events answered', String(answered)]];
+      ['Expeditions', String(trips)], ['Events answered', String(answered)], ['Workshop levels', String(S.ws.lv.scoop + S.ws.lv.lens + S.ws.lv.core)], ['Parts fitted', String(S.ws.parts.length)]];
     return '<div class="card statcard"><div class="brand"><b>EVENT HORIZON</b> <span class="muted">v' + E.GAME_VERSION + '</span></div><div class="muted small">Station report</div>' +
       '<div class="stats big">' + rows.map(function (r) { return '<div class="stat"><small>' + r[0] + '</small><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>' +
       '<div class="muted small" style="margin-top:10px">Time played counts station time, including time away (up to 12 h per absence).</div></div>' +
@@ -572,7 +635,7 @@
     h += '<div class="small muted">Destination</div><div class="chips">';
     E.DEST_IDS.forEach(function (id) {
       var d = E.DESTS[id], un = E.destUnlocked(S, id);
-      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small>' + lootText(E.tripLoot(S, id, sel.lead)) + '</small>' : '') + '</button>';
+      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small>' + lootText(E.tripLoot(S, id, sel.lead, gearSel())) + '</small>' : '') + '</button>';
     });
     h += '</div>';
     var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
@@ -581,9 +644,11 @@
       var ok = home.indexOf(id) >= 0;
       return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : S.crew[id].status) + '</small></button>';
     }).join('') + '</div>';
-    h += '<div class="small muted" style="margin-top:12px">Gear</div><div class="chips">' +
-      '<button class="pick' + (sel.tether ? ' on' : '') + '" data-act="gear" data-id="tether">' + E.GEAR.tether.name + '<small>' + costStr(E.GEAR.tether.cost) + ' \u00b7 -10% risk</small></button>' +
-      '<button class="pick' + (sel.shield ? ' on' : '') + '" data-act="gear" data-id="shield">' + E.GEAR.shield.name + '<small>' + costStr(E.GEAR.shield.cost) + ' \u00b7 -8% risk</small></button></div>';
+    h += '<div class="small muted" style="margin-top:12px">Gear and kits (used up each trip)</div><div class="chips">' + E.GEAR_IDS.map(function (id) {
+      var g = E.GEAR[id];
+      return '<button class="pick' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '">' + g.name +
+        '<small>' + (g.cost ? costStr(g.cost) : '<span data-bind="kit:' + id + '"></span>') + ' \u00b7 ' + (g.fx || (Math.round(g.risk * 100) + '% risk')) + '</small></button>';
+    }).join('') + '</div>';
     h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
@@ -639,13 +704,14 @@
     if (a.ring) o.push('the next ring');
     if (a.tunes) o.push(a.tunes + ' tune-up' + (a.tunes > 1 ? 's' : ''));
     a.problems.forEach(function (n) { o.push(n); });
+    if (a.workshop) o.push('a Workshop level');
     return o.length ? '\n\nYou can now afford: ' + o.join(', ') + '.' : '';
   }
   function modalHtml() {
     var m = null;
     if (awayReport) {
       var r = awayReport;
-      m = { title: 'Welcome back', body: 'You were away ' + fmtTime(r.elapsed) + (r.capped ? ' (progress is capped at ' + fmtTime(E.OFFLINE_CAP) + ')' : '') + '.\n\nWhile you were gone: +' + fmt(r.energy) + ' energy, +' + fmt(r.research) + ' research, +' + fmt(r.supplies) + ' supplies' + (r.exotic > 0 ? ', +' + fmt(r.exotic) + ' exotic' : '') + '.' + (r.events > 0 ? '\n\n' + r.events + ' thing' + (r.events > 1 ? 's' : '') + ' happened. Next screens tell you.' : '') + affordText(r.afford) };
+      m = { title: 'Welcome back', body: 'You were away ' + fmtTime(r.elapsed) + (r.capped ? ' (progress is capped at ' + fmtTime(E.OFFLINE_CAP) + ')' : '') + '.\n\nWhile you were gone: +' + fmt(r.energy) + ' energy, +' + fmt(r.research) + ' research, +' + fmt(r.supplies) + ' supplies' + (r.exotic > 0 ? ', +' + fmt(r.exotic) + ' Strangelets' : '') + (r.scrap > 0 ? ', +' + fmt(r.scrap) + ' scrap' : '') + (r.lens > 0 ? ', +' + fmt(r.lens) + ' lens glass' : '') + '.' + (r.events > 0 ? '\n\n' + r.events + ' thing' + (r.events > 1 ? 's' : '') + ' happened. Next screens tell you.' : '') + affordText(r.afford) };
     } else if (S.queue.length) m = S.queue[0];
     else if (evOpen && S.ev.pending) {
       var d = E.EVENTS[S.ev.pending.id], cs = E.eventChoices(S);
@@ -663,7 +729,8 @@
       S.expeds.map(function (e) { return e.id; }).join(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
+      S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''),
+      stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
       !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
@@ -674,7 +741,7 @@
   function isWide() { return !!(mq && mq.matches); }
   function wideCols() {
     var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
-    var M = pTelemetry() + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
+    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
     var R = tab === 'stats' ? pStats() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
   }
@@ -716,7 +783,7 @@
   }
 
   // ---------- actions ----------
-  var BUYS = ['buy', 'upg', 'orbit', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
+  var BUYS = ['wsbuy', 'wspick', 'ocstart', 'buy', 'upg', 'orbit', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
   function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
@@ -731,7 +798,13 @@
       case 'dest': sel.dest = id; break;
       case 'lead': sel.lead = id; break;
       case 'gear': sel[id] = !sel[id]; break;
-      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) { sel.tether = false; sel.shield = false; } break;
+      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) E.GEAR_IDS.forEach(function (g) { sel[g] = false; }); break;
+      case 'stview': stView = id; window.scrollTo(0, 0); break;
+      case 'wsbuy': r = E.wsBuy(S, id); if (r.ok) wsArm = Date.now() + 700; break;
+      case 'wspick': r = E.wsPick(S, +id); break;
+      case 'ocstart': r = E.ocStart(S, id); break;
+      case 'ocstop': r = E.ocStop(S); break;
+      case 'ocpush': r = E.ocPush(S); break;
       case 'rescuer': sel.resc[id] = el.getAttribute('data-who'); break;
       case 'rescue': r = E.startRescue(S, +id, sel.resc[id], el.getAttribute('data-m')); break;
       case 'decode': r = E.decode(S, +id, +el.getAttribute('data-i')); break;
