@@ -166,7 +166,8 @@
       case 'supplies': return fmt(S.res.supplies);
       case 'exotic': return fmt(S.res.exotic);
       case 'rate': return r[p[1]] > 0 ? '+' + fmtRate(r[p[1]]) + '/s' : '\u00a0';
-      case 'brate': var b = E.BUILDINGS[p[1]]; S.bld[p[1]]++; var r2 = E.rates(S); S.bld[p[1]]--; return b.res + ' +' + fmtRate(r2[b.res] - r[b.res]) + '/s each';
+      case 'brate': var b = E.BUILDINGS[p[1]]; return b.res + ' +' + fmtRate(E.moduleRate(S, p[1])) + '/s each';
+      case 'ms': var mn = S.bld[p[1]], mm = E.milestoneMult(mn); return (mm > 1 ? 'Milestone bonus \u00d7' + mm : 'No milestone bonus yet') + ' \u00b7 next at ' + E.milestoneNext(mn) + ' owned: \u00d7' + (mm * 2) + ' (' + (E.milestoneNext(mn) - mn) + ' to go)';
       case 'r': return r.radius + ' Rs';
       case 'dil': return '\u00d7' + r.dil.toFixed(2);
       case 'yield': return '\u00d7' + r.yield.toFixed(2);
@@ -322,6 +323,7 @@
       var b = E.BUILDINGS[id];
       h += '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted" data-bind="cnt:' + id + '"></span><div class="muted small">' + b.desc + '</div></div>' +
         '<div class="right small muted" data-bind="brate:' + id + '"></div></div>' +
+        '<div class="muted small ms" data-bind="ms:' + id + '"></div>' +
         '<button class="btn holdable" data-act="buy" data-hold="1" data-id="' + id + '" data-can="b:' + id + '" data-bind="buyl:' + id + '"></button></div>';
     });
     var ups = E.UPGRADE_IDS.filter(function (id) { return E.upgradeVisible(S, id); });

@@ -68,7 +68,7 @@ for (let day = 1; day <= DAYS; day++) {
 console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k, v]) => [k, +v.toFixed(2)]))));
 if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
   let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
-  ck('first ring takes days (day 3 to 7)', milestones.ring1 >= 3 && milestones.ring1 <= 7);
+  ck('first ring takes days (day 2.5 to 7; v0.3.7 milestone doublings make the first days faster)', milestones.ring1 >= 2.5 && milestones.ring1 <= 7);
   ck('ring 5 takes weeks (day 12 to 30)', milestones.ring5 >= 12 && milestones.ring5 <= 30);
   ck('ring 10 is deep progress (after day 35)', milestones.ring10 > 35 || milestones.ring10 === undefined);
   ck('first Open Problem within the first two days', milestones['start nohair'] <= 2);

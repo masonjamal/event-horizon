@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 4;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.6.2';
+  var GAME_VERSION = '0.3.7';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -24,6 +24,14 @@
     farm:      { name: 'Hydroponics',      desc: 'Supplies for repairs and trips.',     res: 'supplies', base: 35, growth: 1.18, costRes: 'energy', rate: 0.15 }
   };
   var BUILDING_IDS = ['collector', 'lab', 'farm'];
+
+  // v0.3.7: module milestones, RETROACTIVE (computed from the owned count, so no save change). Each module type doubles its own output at
+  // 25 / 50 / 100 owned, then at every 100 after that (200, 300, 400...). All three module types get them (Hydroponics too).
+  var MILESTONE_STEPS = [25, 50, 100];
+  function milestoneAt(k) { return k < MILESTONE_STEPS.length ? MILESTONE_STEPS[k] : 100 * (k - 1); }   // k = 0,1,2,3.. -> 25,50,100,200,300...
+  function milestonesHit(n) { var k = 0; while (milestoneAt(k) <= n && k < 400) k++; return k; }
+  function milestoneMult(n) { return Math.pow(2, milestonesHit(n)); }
+  function milestoneNext(n) { return milestoneAt(milestonesHit(n)); }
 
   // The Faculty's tree (real physics, short blurbs)
   var UPGRADES = {
@@ -338,13 +346,19 @@
     var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 + perk(s, 'hullStress'));
     var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair'));
     return {
-      energy: s.bld.collector * BUILDINGS.collector.rate * em * y * pen,
-      research: s.bld.lab * BUILDINGS.lab.rate * rm * y * pen,
-      supplies: s.bld.farm * BUILDINGS.farm.rate * sm * y * pen,
+      energy: s.bld.collector * milestoneMult(s.bld.collector) * BUILDINGS.collector.rate * em * y * pen,
+      research: s.bld.lab * milestoneMult(s.bld.lab) * BUILDINGS.lab.rate * rm * y * pen,
+      supplies: s.bld.farm * milestoneMult(s.bld.farm) * BUILDINGS.farm.rate * sm * y * pen,
       yield: y, dil: dilation(radius(s)), drain: drain, repair: repair, radius: radius(s)
     };
   }
 
+  // per-module output right now (milestones included), for the card
+  function moduleRate(s, id) {
+    var b = BUILDINGS[id], n = s.bld[id], r;
+    if (n > 0) return rates(s)[b.res] / n;
+    s.bld[id] = 1; r = rates(s)[b.res]; s.bld[id] = 0; return r;
+  }
   function buildingCost(s, id) {
     var b = BUILDINGS[id];
     return Math.ceil(b.base * Math.pow(b.growth, s.bld[id]));
@@ -821,7 +835,7 @@
     kinds: ['all', 'energy', 'research', 'supplies'],     // tier i has kind kinds[i % 4]; each kind feeds every resource, its own the most
     weights: { all: { energy: 0.6, research: 0.6, supplies: 0.6 }, energy: { energy: 1, research: 0.35, supplies: 0.15 },
                research: { energy: 0.35, research: 1, supplies: 0.15 }, supplies: { energy: 0.15, research: 0.5, supplies: 1 } },
-    rBase: 1.5e7, xBase: 400, g1: 1.38, g2: 1.2, soft: 18, xg1: 1.3, xg2: 1.1,
+    rBase: 1.6e7, xBase: 400, g1: 1.57, g2: 1.2, soft: 18, xg1: 1.3, xg2: 1.1,
     power: 0.7,                                           // bonus per ring point (before perks)
     capPts: 6, capExp: 0.6,                               // softcap: points above capPts count by (p/cap)^0.6
     microStep: 0.05, microMax: 8, microBase: 0.02, microGrow: 1.3, microEnergy: 25
@@ -961,7 +975,7 @@
 
   // Open Problems: a branching tree of Faculty puzzles. fx are permanent perks. excl = choosing this closes those (a build choice).
   // req = all of these must be solved; any = at least one of these. Timers run on the station clock (so also while the app is closed).
-  var OPC = { g1: 1.25, g2: 1.1, soft: 6 };       // cost multiplier per problem already solved, then softer
+  var OPC = { g1: 1.33, g2: 1.12, soft: 6 };       // cost multiplier per problem already solved, then softer
   var OP = {
     nohair:   { name: 'The No-Hair Theorem', req: [], any: null, excl: [], cost: { research: 2000000 }, dur: 7200, fx: { ringPower: 0.12 }, perk: 'Rings 12% stronger.',
       blurb: 'Whatever falls in, the hole keeps only its mass, spin and charge. Where does everything else go?',
@@ -1306,7 +1320,7 @@
     CREW: CREW, CREW_IDS: CREW_IDS, BUILDINGS: BUILDINGS, BUILDING_IDS: BUILDING_IDS, UPGRADES: UPGRADES, UPGRADE_IDS: UPGRADE_IDS,
     ORBITS: ORBITS, DESTS: DESTS, DEST_IDS: DEST_IDS, GEAR: GEAR, RESCUE: RESCUE, RESCUE_IDS: RESCUE_IDS, RELICS: RELICS, DRIFT_AFTER: DRIFT_AFTER,
     newState: newState, advance: advance, step: step, rates: rates, dilation: dilation, stress: stress, yieldMult: yieldMult, radius: radius,
-    buildingCost: buildingCost, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
+    buildingCost: buildingCost, milestoneMult: milestoneMult, milestoneNext: milestoneNext, milestonesHit: milestonesHit, moduleRate: moduleRate, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
