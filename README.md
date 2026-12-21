@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.7)
+## What's in it (v0.3.7.1)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -59,6 +59,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 ## Version history
 - **0.3.3** cloud sync (Cloudflare Worker + KV), link codes, conflict rule with Swap, More > Cloud sync card. No save schema change (sync settings live outside the game save). Backup of the previous version: branch `backup-v0.3.2`.
 - **0.3.4** the Cloud sync address field is prefilled with the project Worker, so a new device only needs the link code (or just Create). Backup of the previous version: branch `backup-v0.3.3`.
+- **0.3.7.1** scene zoom: mouse wheel zoom + drag pan on PC, pinch + drag on phone, buttons Wide / Hole / Station / Track station / Reset under the scene (More is untouched). Zoom is remembered per device in localStorage (`eh_scene_view_v1`), not in the save. New More > Settings > **Background scene** Full / Slow / Pause (default Full; `eh_scene_bg_v1`) for when the window is open but not focused; a hidden tab always pauses. No save schema change. Backup of the previous version: branch `backup-v0.3.7`.
 - **0.3.7** economy fix: retroactive module milestones (each module type doubles its output at 25 / 50 / 100 owned, then every 100: 200, 300...; Collectors, Labs and Hydroponics all get them, computed from the owned count so no save change). Each module card shows its bonus and the next threshold. Ring cost re-tuned (`RING.rBase` 1.6e7, `g1` 1.57) and Open Problem cost growth (`OPC.g1` 1.33, `g2` 1.12); `tests/pace.js` ring 1 check now day 2.5 to 7. Backup of the previous version: branch `backup-v0.3.6.2`.
 - **0.3.6.2** the Faculty card no longer says "build a couple of labs" once you have bought upgrades; it says nothing new is on the board and what brings new ideas. Text only. Backup of the previous version: branch `backup-v0.3.6.1`.
 - **0.3.6.1** Screen size slider: More > Settings (PC layout only) scales the whole layout from 70% to 140% of the automatic density (the 2K zoom stays the 100% setting). Stored on this device only (not in the save), capped so three columns always fit, Reset returns to auto. No save change. Backup of the previous version: branch `backup-v0.3.6`.

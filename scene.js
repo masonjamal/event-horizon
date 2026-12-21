@@ -2,7 +2,8 @@
  * (the one exception: tapping the cat window calls api.onCat).
  *
  * Battery: the heavy picture (stars, glow, disk, bent light, cat window backdrop) is painted once into an offscreen canvas and only
- * the moving parts are drawn per frame. Frames come from a timer (not a 60 Hz loop), slow down when you stop touching the screen,
+ * the moving parts are drawn per frame (v0.3.7.1: the heavy layer is repainted for the current zoom, at most every 100 ms while you zoom or pan,
+ * and once more when you stop, so a close-up is crisp; in between the old picture is just moved and scaled). Frames come from a timer (not a 60 Hz loop), slow down when you stop touching the screen,
  * stop when the page is hidden, and drop to a lower rate if drawing is slow.
  * prefers-reduced-motion: nothing moves. One calm picture per second (probe positions and counts still update). */
 (function (root) {
@@ -30,7 +31,20 @@
 
   function create(cv, api) {
     var cx = cv.getContext('2d'), E = api.E;
-    var W = 0, H = 0, dpr = 1, bg = null, bgKey = '';
+    var W = 0, H = 0, dpr = 1, bg = null, bgKey = '', stars = null, winBg = null;
+    // v0.3.7.1 scene zoom. The view is a zoom (1 = the old whole-scene picture) plus a centre kept as fractions of the scene size, so it survives
+    // a resize. Stored per device (localStorage, never the save). Tracking follows the station; any drag or pinch switches it off.
+    var VKEY = 'eh_scene_view_v1', ZMAX = 10, vz = 1, vfx = 0, vfy = 0, track = false, preset = 'wide', bgMode = 'full', focused = true;
+    var bgZ = 1, bgX = 0, bgY = 0, bgAt = 0, viewAt = 0, settleT = 0, kickPending = false, stPos = { x: 0, y: 0 }, paintMs = 0;
+    try { focused = !document.hasFocus || document.hasFocus(); } catch (e) {}
+    (function () {
+      try {
+        var o = JSON.parse(root.localStorage.getItem(VKEY) || 'null');
+        if (o && isFinite(o.z) && isFinite(o.fx) && isFinite(o.fy)) { vz = clamp(+o.z, 1, ZMAX); vfx = clamp(+o.fx, -0.5, 0.5); vfy = clamp(+o.fy, -0.5, 0.5); track = !!o.tr; preset = o.p || ''; }
+      } catch (e) {}
+    })();
+    function cenX() { return clamp(W / 2 + vfx * W, W / (2 * vz), W - W / (2 * vz)); }
+    function cenY() { return clamp(H / 2 + vfy * H, H / (2 * vz), H - H / (2 * vz)); }
     var mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null;
     var lite = false;                                   // v0.3.1 setting: calm, battery-friendly scene (same as reduced motion)
     var reduce = !!(mq && mq.matches);
@@ -52,7 +66,7 @@
       dpr = Math.min(2, root.devicePixelRatio || 1);
       var r = cv.getBoundingClientRect(); W = r.width; H = r.height;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      bgKey = '';
+      bgKey = ''; paintStars(); paintWin();
       draw(performance.now());
     }
 
@@ -89,17 +103,39 @@
         c.beginPath(); c.ellipse(mx, my, g.rx, g.ry, 0, far ? Math.PI : 0, far ? 2 * Math.PI : Math.PI); c.stroke();
       }
     }
-    function paintBg(S) {
-      var key = W + 'x' + H + '@' + dpr + '|' + ringKey(S) + '|' + (wide ? 'w' : 'n');
-      if (bg && key === bgKey) return;
-      bgKey = key;
-      bg = document.createElement('canvas'); bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
-      var c = bg.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var mx = W / 2, my = H / 2, i;
+    function paintStars() {                         // opaque sky with stars; never moves with the zoom (they are far away)
+      stars = stars || document.createElement('canvas'); stars.width = Math.round(W * dpr); stars.height = Math.round(H * dpr);
+      var c = stars.getContext('2d'), i; c.setTransform(dpr, 0, 0, dpr, 0, 0);
       c.fillStyle = '#04030a'; c.fillRect(0, 0, W, H);
       for (i = 0; i < 46; i++) { c.fillStyle = 'rgba(255,255,255,' + (0.12 + (i % 5) * 0.06) + ')'; c.fillRect((i * 83.1) % W, (i * 41.9) % H, i % 7 === 0 ? 1.8 : 1.1, i % 7 === 0 ? 1.8 : 1.1); }
+    }
+    function paintWin() {                           // window onto the station interior (the cats live here); fixed on the screen, never zoomed
+      var ww = 58, wh = 36, wx = 8, wy = H - wh - 8, c, g;
+      win = { x: wx, y: wy, w: ww, h: wh };
+      winBg = winBg || document.createElement('canvas'); winBg.width = Math.round((ww + 4) * dpr); winBg.height = Math.round((wh + 4) * dpr);
+      c = winBg.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, (2 - wx) * dpr, (2 - wy) * dpr);
+      c.save(); rrect(c, wx, wy, ww, wh, 7); c.clip();
+      g = c.createLinearGradient(0, wy, 0, wy + wh);
+      g.addColorStop(0, '#f7c987'); g.addColorStop(1, '#c46f36');
+      c.fillStyle = g; c.fillRect(wx, wy, ww, wh);
+      var lamp = c.createRadialGradient(wx + ww * 0.78, wy + wh * 0.3, 1, wx + ww * 0.78, wy + wh * 0.3, 30);
+      lamp.addColorStop(0, 'rgba(255,245,200,0.8)'); lamp.addColorStop(1, 'rgba(255,245,200,0)');
+      c.fillStyle = lamp; c.fillRect(wx, wy, ww, wh);
+      c.fillStyle = '#2a2142'; c.fillRect(wx, wy + wh - 6, ww, 6);                 // sill
+      c.restore();
+      c.strokeStyle = 'rgba(139,123,255,0.75)'; c.lineWidth = 2; rrect(c, wx, wy, ww, wh, 7); c.stroke();
+    }
+    function baseKey(S) { return W + 'x' + H + '@' + dpr + '|' + ringKey(S) + '|' + (wide ? 'w' : 'n'); }
+    function paintBg(S, z, vx, vy, ts) {            // the heavy layer, painted for the current view (transparent: the stars are below it)
+      var t0 = performance.now();
+      bgKey = baseKey(S); bgZ = z; bgX = vx; bgY = vy; bgAt = ts;
+      if (!bg) bg = document.createElement('canvas');
+      if (bg.width !== Math.round(W * dpr) || bg.height !== Math.round(H * dpr)) { bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr); }
+      var c = bg.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, bg.width, bg.height);
+      c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - vx * z), dpr * (H / 2 - vy * z));
+      var mx = W / 2, my = H / 2, i;
       if (wide) {                                   // orbit radius rings: faint dashed lines, one per marker radius (Rs = horizon radius)
-        c.save(); c.setLineDash([2, 5]); c.lineWidth = 1; c.strokeStyle = 'rgba(141,135,168,0.2)';
+        c.save(); c.setLineDash([2 / z, 5 / z]); c.lineWidth = 1 / z; c.strokeStyle = 'rgba(141,135,168,0.2)';
         for (i = 0; i < OV_R.length; i++) { var ox0 = orbitX(OV_R[i]); c.beginPath(); c.ellipse(mx, my, ox0, ox0 * 0.28, 0, 0, TAU); c.stroke(); }
         c.restore();
       }
@@ -121,25 +157,17 @@
       c.strokeStyle = 'rgba(255,205,130,0.9)'; c.lineWidth = 1.4; c.beginPath(); c.arc(mx, my, HR + 1, 0, TAU); c.stroke();     // photon ring
       paintDisk(c, mx, my, 0, Math.PI, HR * 0.98, 1);                            // near half of the disk, crossing in front of the hole
       paintRings(c, mx, my, S, false);
-      // window onto the station interior (the cats live here)
-      var ww = 58, wh = 36, wx = 8, wy = H - wh - 8;
-      win = { x: wx, y: wy, w: ww, h: wh };
-      c.save(); rrect(c, wx, wy, ww, wh, 7); c.clip();
-      var wg = c.createLinearGradient(0, wy, 0, wy + wh);
-      wg.addColorStop(0, '#f7c987'); wg.addColorStop(1, '#c46f36');
-      c.fillStyle = wg; c.fillRect(wx, wy, ww, wh);
-      var lamp = c.createRadialGradient(wx + ww * 0.78, wy + wh * 0.3, 1, wx + ww * 0.78, wy + wh * 0.3, 30);
-      lamp.addColorStop(0, 'rgba(255,245,200,0.8)'); lamp.addColorStop(1, 'rgba(255,245,200,0)');
-      c.fillStyle = lamp; c.fillRect(wx, wy, ww, wh);
-      c.fillStyle = '#2a2142'; c.fillRect(wx, wy + wh - 6, ww, 6);                 // sill
-      c.restore();
-      c.strokeStyle = 'rgba(139,123,255,0.75)'; c.lineWidth = 2; rrect(c, wx, wy, ww, wh, 7); c.stroke();
-      if (wide) {
+      if (wide) {                                   // labels are drawn in screen space (fixed text size), at the right place for the current view
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
         c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillStyle = 'rgba(160,154,190,0.62)';
-        var lastLx = 1e9;                                     // outermost first; skip a label that would sit on top of the one outside it
-        for (i = OV_R.length - 1; i >= 0; i--) { var lx = Math.min(mx + orbitX(OV_R[i]), W - 14); if (lastLx - lx < 34) continue; lastLx = lx; c.fillText(OV_R[i] + ' Rs', lx, my - 2); }
+        var lastLx = 1e9, ly = (my - vy) * z + H / 2 - 2;                 // outermost first; skip a label that would sit on top of the one outside it
+        for (i = OV_R.length - 1; i >= 0; i--) {
+          var lx = (Math.min(mx + orbitX(OV_R[i]), W - 14) - vx) * z + W / 2;
+          if (lastLx - lx < 34 || lx < 10 || lx > W - 10) continue; lastLx = lx; if (ly > 6 && ly < H) c.fillText(OV_R[i] + ' Rs', lx, ly);
+        }
         c.textAlign = 'left'; c.textBaseline = 'alphabetic';
       }
+      paintMs += performance.now() - t0;
     }
 
     // ---------- moving parts ----------
@@ -158,11 +186,11 @@
     }
     function drawTrail(c, key, rgb) {
       var t = trails[key]; if (!t || t.length < 2) return;
-      c.lineWidth = 1.3; c.lineCap = 'round';
+      c.lineWidth = 1.3 / Math.max(1, vz * 0.6); c.lineCap = 'round';
       for (var i = 1; i < t.length; i++) { c.strokeStyle = 'rgba(' + rgb + ',' + (0.55 * i / t.length).toFixed(2) + ')'; c.beginPath(); c.moveTo(t[i - 1].x, t[i - 1].y); c.lineTo(t[i].x, t[i].y); c.stroke(); }
     }
     function drawLine(c, x0, y0, x1, y1, sag, color, dash) {
-      c.strokeStyle = color; c.lineWidth = 1; if (dash) c.setLineDash(dash);
+      c.strokeStyle = color; c.lineWidth = 1 / vz; if (dash) c.setLineDash(dash);
       c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag, x1, y1); c.stroke();
       if (dash) c.setLineDash([]);
     }
@@ -232,12 +260,30 @@
       if (!S || !W || !H) return;
       var dt = lastTs ? Math.min(0.25, (ts - lastTs) / 1000) : 0.04; lastTs = ts;
       var c = cx, mx = W / 2, my = H / 2, i, n;
-      paintBg(S);
-      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-      c.drawImage(bg, 0, 0, W, H);
       var dil = Math.min(3, E.dilation(E.radius(S)));
       if (!reduce) { ang += dt * 0.5 * dil; hot += dt * 0.8 * dil; }
       var clock = smoothClock(S, ts);
+
+      // station on its orbit (worked out first: tracking needs it)
+      var rr = E.radius(S), t = (rr - 1.7) / (30 - 1.7);
+      var ox = Math.max(HR * 2, HR * 2 + t * (W * 0.5 - HR * 2 - 40)), oy = ox * 0.28;
+      var sx = mx + Math.cos(ang) * ox, sy = my + Math.sin(ang) * oy, behind = Math.sin(ang) < 0;
+      stPos.x = sx; stPos.y = sy;
+      if (track && !gest && vz > 1.001) {                         // Track station: the view eases toward the station (straight there with reduced motion)
+        var kt = reduce ? 1 : 1 - Math.exp(-dt * 5), tfx = (sx - W / 2) / W, tfy = (sy - H / 2) / H;
+        vfx += (tfx - vfx) * kt; vfy += (tfy - vfy) * kt; viewTouched(false);
+      }
+      var z = vz, vx = cenX(), vy = cenY();
+
+      // layers: sky, then the heavy picture (repainted for this view at most every 100 ms while the view moves, and again once it settles)
+      if (!bg || bgKey !== baseKey(S) || ((bgZ !== z || bgX !== vx || bgY !== vy) && (ts - bgAt > 100 || ts - viewAt > 150))) paintBg(S, z, vx, vy, ts);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+      c.drawImage(stars, 0, 0, W, H);
+      var kk = z / bgZ;
+      c.setTransform(dpr * kk, 0, 0, dpr * kk, dpr * (W / 2 - kk * W / 2 + (bgX - vx) * z), dpr * (H / 2 - kk * H / 2 + (bgY - vy) * z));
+      c.drawImage(bg, 0, 0, W, H);
+      c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - vx * z), dpr * (H / 2 - vy * z));      // from here on, drawing is in scene coordinates
 
       // hot spots on the disk: bright where the disk comes toward us, dim where it recedes
       for (i = 0; i < CLUMPS.length; i++) {
@@ -270,11 +316,7 @@
         c.beginPath(); c.ellipse(mx, my, gR.rx, gR.ry, 0, 0, TAU); c.stroke();
       }
 
-      // station on its orbit
-      var rr = E.radius(S), t = (rr - 1.7) / (30 - 1.7);
-      var ox = Math.max(HR * 2, HR * 2 + t * (W * 0.5 - HR * 2 - 40)), oy = ox * 0.28;
-      var sx = mx + Math.cos(ang) * ox, sy = my + Math.sin(ang) * oy, behind = Math.sin(ang) < 0;
-      c.strokeStyle = 'rgba(139,123,255,0.22)'; c.lineWidth = 1; c.beginPath(); c.ellipse(mx, my, ox, oy, 0, 0, TAU); c.stroke();
+      c.strokeStyle = 'rgba(139,123,255,0.22)'; c.lineWidth = 1 / z; c.beginPath(); c.ellipse(mx, my, ox, oy, 0, 0, TAU); c.stroke();
 
       // stranded crew: dots near the horizon that get redder and slower the longer they are stuck
       var live = {}, dotAt = {};
@@ -291,12 +333,17 @@
 
       // v0.3.6 (wide only): a thin line from the station to the farthest point of each trip out, with a tiny end mark and the destination's name
       if (wide && S.expeds.length) {
-        c.save(); c.lineWidth = 1; c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
+        c.save(); c.lineWidth = 1 / z;
         S.expeds.forEach(function (e) {
           var rch = REACH[e.dest] || 0.6, ex = sx + (mx - sx) * rch, ey = sy + (my - sy) * rch;
           c.strokeStyle = 'rgba(255,209,102,0.3)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
-          c.fillStyle = 'rgba(255,209,102,0.55)'; c.fillRect(ex - 1.5, ey - 1.5, 3, 3);
-          if (Math.hypot(ex - sx, ey - sy) > 56) { c.fillStyle = 'rgba(255,224,160,0.6)'; c.textAlign = ex > mx ? 'left' : 'right'; c.fillText(DEST_TAG[e.dest] || '', ex + (ex > mx ? 6 : -6), ey + (ey > my ? 8 : -8)); }
+          c.fillStyle = 'rgba(255,209,102,0.55)'; c.fillRect(ex - 1.5 / z, ey - 1.5 / z, 3 / z, 3 / z);
+        });
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);                            // names: screen space, fixed text size
+        c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
+        S.expeds.forEach(function (e) {
+          var rch = REACH[e.dest] || 0.6, ex = sx + (mx - sx) * rch, ey = sy + (my - sy) * rch, ps = (ex - vx) * z + W / 2, pt = (ey - vy) * z + H / 2;
+          if (Math.hypot(ex - sx, ey - sy) * z > 56 && ps > -40 && ps < W + 40 && pt > -10 && pt < H + 10) { c.fillStyle = 'rgba(255,224,160,0.6)'; c.textAlign = ex > mx ? 'left' : 'right'; c.fillText(DEST_TAG[e.dest] || '', ps + (ex > mx ? 6 : -6), pt + (ey > my ? 8 : -8)); }
         });
         c.restore();
       }
@@ -333,11 +380,15 @@
       drawStation(c, ts, sx, sy, behind, S);
       if (wide) {                                                   // time-dilation readout next to the station (text rebuilt only when the orbit changes)
         if (dilFor !== rr) { dilFor = rr; var dd = E.dilation(rr); dilTxt = 'dilation \u00d7' + dd.toFixed(dd < 10 ? 2 : 1); }
-        c.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
-        var tx = clamp(sx, 48, W - 48), ty = sy + (sy > my ? 14 : -14);     // centered on the station, on the side away from the hole (trips head toward it)
-        c.textAlign = 'center'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(4,3,10,0.85)'; c.strokeText(dilTxt, tx, ty);
-        c.fillStyle = 'rgba(127,240,255,0.85)'; c.fillText(dilTxt, tx, ty);
-        c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+        var pxs = (sx - vx) * z + W / 2, pys = (sy - vy) * z + H / 2;
+        if (pxs > -60 && pxs < W + 60 && pys > -20 && pys < H + 20) {
+          c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+          c.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
+          var tx = clamp(pxs, 48, W - 48), ty = pys + (sy > my ? 14 : -14) * Math.min(z, 3);     // centered on the station, on the side away from the hole (trips head toward it)
+          c.textAlign = 'center'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(4,3,10,0.85)'; c.strokeText(dilTxt, tx, ty);
+          c.fillStyle = 'rgba(127,240,255,0.85)'; c.fillText(dilTxt, tx, ty);
+          c.restore();
+        }
       }
 
       // hull trouble: red glow and sparks (sparks only with motion on)
@@ -356,20 +407,67 @@
         c.fillStyle = f > 0.5 ? 'rgba(255,240,190,' + f.toFixed(2) + ')' : 'rgba(255,110,60,' + (f * 1.6).toFixed(2) + ')';
         c.fillRect(sp.x, sp.y, 1.5, 1.5);
       }
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.drawImage(winBg, win.x - 2, win.y - 2, win.w + 4, win.h + 4);
       drawCats(c, ts, S);
+    }
+
+    // ---------- the view: zoom, pan, presets, tracking ----------
+    function touchAction() { cv.style.touchAction = vz > 1.001 ? 'none' : 'pan-y'; cv.style.cursor = vz > 1.001 ? 'grab' : ''; }
+    function viewState() { return { z: vz, fx: vfx, fy: vfy, track: track, preset: preset }; }
+    function viewTouched(told) {                      // the view moved (by hand, preset or tracking): redraw soon, repaint the heavy layer when it settles, remember it
+      viewAt = performance.now();
+      if (told !== false) { clearTimeout(settleT); settleT = setTimeout(function () { settleT = 0; saveView(); kick(); }, 180); }
+    }
+    function saveView() {
+      try { root.localStorage.setItem(VKEY, JSON.stringify({ z: +vz.toFixed(3), fx: +vfx.toFixed(4), fy: +vfy.toFixed(4), tr: track, p: preset })); } catch (e) {}
+    }
+    function announce() { touchAction(); if (api.onView) api.onView(viewState()); }
+    function kick() {                                 // draw soon, outside the timer (a gesture must feel live even with reduced motion or a slow timer)
+      if (kickPending || document.hidden) return;
+      kickPending = true; requestAnimationFrame(function (t) { kickPending = false; draw(t); });
+    }
+    function setCenter(x, y) { vfx = (clamp(x, W / (2 * vz), W - W / (2 * vz)) - W / 2) / W; vfy = (clamp(y, H / (2 * vz), H - H / (2 * vz)) - H / 2) / H; }
+    function zoomAt(nz, ax, ay, bx, by) {             // new zoom, keeping the scene point that was under screen (ax, ay) under screen (bx, by)
+      nz = clamp(nz, 1, ZMAX);
+      var wx = cenX() + (ax - W / 2) / vz, wy = cenY() + (ay - H / 2) / vz;
+      vz = nz; setCenter(wx - (bx - W / 2) / nz, wy - (by - H / 2) / nz);
+      preset = ''; announce(); viewTouched(); kick();
+    }
+    function panBy(dx, dy) {
+      var cxn = cenX() - dx / vz, cyn = cenY() - dy / vz;
+      setCenter(cxn, cyn); preset = ''; if (track) track = false; announce(); viewTouched(); kick();
+    }
+    function holeZoom() { return clamp(H * 0.26 / HR, 2, ZMAX); }
+    function stationZoom() { return clamp(W * 0.26 / 40, 2, ZMAX); }
+    function setPreset(name) {
+      if (name === 'wide') { vz = 1; vfx = 0; vfy = 0; track = false; }
+      else if (name === 'hole') { vz = holeZoom(); vfx = 0; vfy = 0; track = false; }
+      else if (name === 'station') { vz = stationZoom(); setCenter(stPos.x, stPos.y); }
+      else return;
+      preset = name; announce(); viewTouched(); kick();
+    }
+    function resetView() { vz = 1; vfx = 0; vfy = 0; track = false; preset = 'wide'; try { root.localStorage.removeItem(VKEY); } catch (e) {} announce(); viewTouched(false); kick(); }
+    function setTrack(on) {
+      track = !!on; if (track && vz < 1.5) { vz = stationZoom(); preset = 'station'; } else if (track) preset = '';
+      if (track) setCenter(stPos.x, stPos.y);
+      announce(); viewTouched(); kick();
     }
 
     // ---------- frame scheduling ----------
     function interval() {
+      if (!focused && bgMode === 'pause') return 0;     // window open but not the one in use, and Background scene is Pause (a hidden tab always pauses)
       if (reduce) return 1000;
+      if (!focused && bgMode === 'slow') return 250;
       var idle = performance.now() - lastTouch;
       return idle > 300000 ? 250 : idle > 45000 ? 83 : slow ? 66 : 42;
     }
     function frame(ts) {
       if (!running) return;
-      var t0 = performance.now();
+      var t0 = performance.now(); paintMs = 0;
       draw(ts);
-      var ms = performance.now() - t0;
+      var ms = performance.now() - t0 - paintMs;          // a repaint of the heavy layer (rare) does not count toward "drawing is slow"
+      if (paintMs) stats.paints = (stats.paints || 0) + 1;
       stats.frames++; stats.ms += ms; if (ms > stats.maxMs) stats.maxMs = ms;
       avg = avg ? avg * 0.9 + ms * 0.1 : ms;
       if (avg > 7) slow = true;                        // drawing is costly on this device: fewer frames
@@ -379,6 +477,7 @@
       clearTimeout(timer);
       if (!running || document.hidden) return;
       stats.interval = interval();
+      if (!stats.interval) return;
       timer = setTimeout(function () { if (!document.hidden) requestAnimationFrame(frame); }, stats.interval);
     }
     function touch() { lastTouch = performance.now(); }
@@ -395,9 +494,45 @@
     }
     if (root.ResizeObserver) new ResizeObserver(function () { if (running) resize(); }).observe(cv); else root.addEventListener('resize', function () { if (running) resize(); });
     cv.addEventListener('click', function (ev) {                                   // tap the window to pet the cats
+      if (dragged) { dragged = false; return; }
       var r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
       if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) api.onCat();
     });
+
+    // v0.3.7.1: wheel zoom, drag pan, two-finger pinch (touch-action is pan-y at zoom 1 so the page still scrolls, none once zoomed)
+    var ptrs = {}, nPtr = 0, gest = false, dragged = false, downAt = null;
+    function rel(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    function two() { var k = Object.keys(ptrs), a = ptrs[k[0]], b = ptrs[k[1]]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+    cv.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      var p = rel(ev), dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * 100 : ev.deltaY;
+      zoomAt(vz * Math.exp(-dy * (ev.ctrlKey ? 0.012 : 0.0016)), p.x, p.y, p.x, p.y);
+    }, { passive: false });
+    cv.addEventListener('pointerdown', function (ev) {
+      var p = rel(ev); ptrs[ev.pointerId] = { x: p.x, y: p.y }; nPtr++; gest = true;
+      if (nPtr === 1) { downAt = { x: p.x, y: p.y }; dragged = false; }
+      try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    cv.addEventListener('pointermove', function (ev) {
+      var q = ptrs[ev.pointerId]; if (!q) return;
+      var p = rel(ev);
+      if (downAt && Math.hypot(p.x - downAt.x, p.y - downAt.y) > 5) dragged = true;
+      if (nPtr === 1) { var dx = p.x - q.x, dy = p.y - q.y; q.x = p.x; q.y = p.y; if (vz > 1.001 && (dx || dy) && dragged) panBy(dx, dy); }
+      else if (nPtr === 2) {
+        var a = two(); q.x = p.x; q.y = p.y; var b = two(); dragged = true;
+        zoomAt(vz * b.d / a.d, a.x, a.y, b.x, b.y);
+      }
+    });
+    function up(ev) {
+      if (!ptrs[ev.pointerId]) return;
+      delete ptrs[ev.pointerId]; nPtr = Math.max(0, nPtr - 1);
+      if (!nPtr) { gest = false; downAt = null; viewTouched(); }
+      try { cv.releasePointerCapture(ev.pointerId); } catch (e) {}
+    }
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    root.addEventListener('blur', function () { focused = false; schedule(); });
+    root.addEventListener('focus', function () { focused = true; lastTs = 0; if (running) { draw(performance.now()); schedule(); } });
+    touchAction();
 
     if (wq) {
       var onWq = function () { wide = !!wq.matches; bgKey = ''; draw(performance.now()); };
@@ -405,7 +540,10 @@
     }
     function setLite(v) { lite = !!v; calm(); draw(performance.now()); schedule(); }
 
-    return { start: start, resize: resize, setLite: setLite, redraw: function () { draw(performance.now()); },
+    function setBg(m) { bgMode = (m === 'slow' || m === 'pause') ? m : 'full'; schedule(); if (running && interval()) kick(); }
+
+    return { start: start, resize: resize, setLite: setLite, setBg: setBg, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
+             get bg() { return bgMode; }, get focused() { return focused; }, get station() { return { x: stPos.x, y: stPos.y }; }, get paintedZoom() { return bgZ; }, redraw: function () { draw(performance.now()); },
              get wide() { return wide; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }
 

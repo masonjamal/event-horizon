@@ -8,6 +8,8 @@
   var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = 'https://event-horizon-sync.jamalmillsap99.workers.dev', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   // v0.3.6.1: Screen size slider (PC layout). Stored on this device only (not in the save, so phone and PC can differ). Capped so three columns always fit.
   var UIKEY = 'eh_ui_scale_v1', uiDrag = false;
+  var BGKEY = 'eh_scene_bg_v1';      // v0.3.7.1: Background scene (Full / Slow / Pause), this device only, never in the save
+  function bgPref() { var m = 'full'; try { m = localStorage.getItem(BGKEY) || 'full'; } catch (e) {} return m === 'slow' || m === 'pause' ? m : 'full'; }
   function uiPref() { var u = 1; try { u = +localStorage.getItem(UIKEY) || 1; } catch (e) {} return Math.max(0.7, Math.min(1.4, u)); }
   function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
@@ -610,6 +612,8 @@
       [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(function (q) { return '<button class="pick mini' + (S.set.hold === q[0] ? ' on' : '') + '" data-act="sethold" data-id="' + q[0] + '" aria-pressed="' + (S.set.hold === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:12px"><div><b>Reduced scene</b><div class="muted small">A calm picture once a second. Saves battery.</div></div>' +
       '<button class="pick mini' + (S.set.lite ? ' on' : '') + '" data-act="setlite" aria-pressed="' + S.set.lite + '">' + (S.set.lite ? 'On' : 'Off') + '</button></div>' +
+      '<div class="small" style="margin-top:12px"><b>Background scene</b> <span class="muted">when this window is open but not the one you are using (a hidden tab always pauses). Full keeps a stream capture moving. This device only.</span></div><div class="chips">' +
+      [['full', 'Full'], ['slow', 'Slow'], ['pause', 'Pause']].map(function (q) { return '<button class="pick mini' + (bgPref() === q[0] ? ' on' : '') + '" data-act="setbg" data-id="' + q[0] + '" aria-pressed="' + (bgPref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       (isWide() ? '<div class="small" style="margin-top:12px"><b>Screen size</b> <span class="muted">this device only</span> <b id="uival" style="float:right">' + Math.round(uiPref() * 100) + '%</b></div>' +
         '<input type="range" id="uiscale" min="70" max="140" step="5" value="' + Math.round(uiPref() * 100) + '" aria-label="Screen size"><div class="row"><span class="muted small">smaller &larr; 100% = auto &rarr; bigger</span><button class="pick mini" data-act="uireset">Reset</button></div>' : '') +
       '<div class="small" style="margin-top:12px"><b>Number format</b> <span class="muted">12.3M or 1.23e7</span></div><div class="chips">' +
@@ -662,7 +666,7 @@
       S.diary.length, S.breach, sel.dest, sel.lead, sel.tether, sel.shield, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -743,6 +747,7 @@
       case 'sethaptics': S.set.haptics = !S.set.haptics; if (S.set.haptics) buzz(); break;
       case 'sethold': S.set.hold = id; break;
       case 'setlite': S.set.lite = !S.set.lite; break;
+      case 'setbg': try { localStorage.setItem(BGKEY, id); } catch (e) {} if (scene) scene.setBg(bgPref()); break;
       case 'setfmt': S.set.fmt = id; break;
       case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
@@ -915,6 +920,30 @@
     if (!hold && !uiDrag && sigNow() !== lastSig) render(); else refresh();
   }
 
+  // v0.3.7.1: scene zoom buttons (the wheel, drag and pinch live in scene.js). Static DOM inside #stage, so a re-render never touches them.
+  function zoomBar() {
+    var st = $('stage'), bar = document.createElement('div');
+    bar.id = 'zbar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Scene zoom');
+    bar.innerHTML = [['wide', 'Wide'], ['hole', 'Hole'], ['station', 'Station'], ['track', 'Track station'], ['reset', 'Reset']].map(function (b) {
+      return '<button type="button" data-zv="' + b[0] + '" aria-pressed="false">' + b[1] + '</button>'; }).join('');
+    st.appendChild(bar);
+    function sync(v) {
+      var bs = bar.querySelectorAll('button');
+      for (var i = 0; i < bs.length; i++) {
+        var k = bs[i].getAttribute('data-zv'), on = k === 'track' ? !!v.track : (k === 'wide' || k === 'hole' || k === 'station') ? v.preset === k : false;
+        bs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      st.classList.toggle('zoomed', v.z > 1.001);
+    }
+    scene.onView = sync;
+    bar.addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button[data-zv]') : null; if (!b) return;
+      var k = b.getAttribute('data-zv');
+      if (k === 'track') scene.setTrack(!scene.view().track); else if (k === 'reset') scene.reset(); else scene.preset(k);
+    });
+    sync(scene.view());
+  }
+
   // ---------- boot ----------
   function boot() {
     S = loadSave();
@@ -923,8 +952,9 @@
     $('ver').textContent = 'v' + E.GAME_VERSION; applyUi();
     renderRes();
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
+      onView: function (v) { if (scene && scene.onView) scene.onView(v); },
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });
-    syncLite();
+    syncLite(); scene.setBg(bgPref()); zoomBar();
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;

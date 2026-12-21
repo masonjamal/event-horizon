@@ -182,3 +182,10 @@ body.nointro #intro { display: none; }
 #flash.plain { animation: none; transform: translateX(-50%); background: none; border: 0; opacity: .85; color: var(--muted); }
 #glow.plain { display: none; }
 @media (prefers-reduced-motion: reduce) { #glow { display: none; } #flash.go { animation: none; opacity: .85; transform: translateX(-50%); background: none; border: 0; color: var(--muted); } }
+
+/* v0.3.7.1 scene zoom */
+#zbar { position: absolute; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: calc(100% - 78px); }
+#zbar button { font: inherit; font-size: 11px; line-height: 1; min-height: 26px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(10, 8, 22, .72); color: var(--muted); cursor: pointer; opacity: .72; }
+#zbar button:hover, #zbar button:focus-visible { opacity: 1; color: var(--text); }
+#zbar button[aria-pressed="true"] { opacity: 1; color: var(--accent); border-color: var(--accent); }
+#stage.zoomed #scene { cursor: grab; }
