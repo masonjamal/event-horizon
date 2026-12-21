@@ -6,6 +6,12 @@
 
   var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
   var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = 'https://event-horizon-sync.jamalmillsap99.workers.dev', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
+  // v0.3.6.1: Screen size slider (PC layout). Stored on this device only (not in the save, so phone and PC can differ). Capped so three columns always fit.
+  var UIKEY = 'eh_ui_scale_v1', uiDrag = false;
+  function uiPref() { var u = 1; try { u = +localStorage.getItem(UIKEY) || 1; } catch (e) {} return Math.max(0.7, Math.min(1.4, u)); }
+  function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
+  function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
+  function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, resc: {} };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -602,6 +608,8 @@
       [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(function (q) { return '<button class="pick mini' + (S.set.hold === q[0] ? ' on' : '') + '" data-act="sethold" data-id="' + q[0] + '" aria-pressed="' + (S.set.hold === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:12px"><div><b>Reduced scene</b><div class="muted small">A calm picture once a second. Saves battery.</div></div>' +
       '<button class="pick mini' + (S.set.lite ? ' on' : '') + '" data-act="setlite" aria-pressed="' + S.set.lite + '">' + (S.set.lite ? 'On' : 'Off') + '</button></div>' +
+      (isWide() ? '<div class="small" style="margin-top:12px"><b>Screen size</b> <span class="muted">this device only</span> <b id="uival" style="float:right">' + Math.round(uiPref() * 100) + '%</b></div>' +
+        '<input type="range" id="uiscale" min="70" max="140" step="5" value="' + Math.round(uiPref() * 100) + '" aria-label="Screen size"><div class="row"><span class="muted small">smaller &larr; 100% = auto &rarr; bigger</span><button class="pick mini" data-act="uireset">Reset</button></div>' : '') +
       '<div class="small" style="margin-top:12px"><b>Number format</b> <span class="muted">12.3M or 1.23e7</span></div><div class="chips">' +
       [['short', 'Short'], ['sci', 'Scientific']].map(function (q) { return '<button class="pick mini' + (S.set.fmt === q[0] ? ' on' : '') + '" data-act="setfmt" data-id="' + q[0] + '" aria-pressed="' + (S.set.fmt === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
@@ -734,6 +742,7 @@
       case 'sethold': S.set.hold = id; break;
       case 'setlite': S.set.lite = !S.set.lite; break;
       case 'setfmt': S.set.fmt = id; break;
+      case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
       case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
       case 'next':
@@ -876,6 +885,14 @@
     if (out.length) { var o = out[out.length - 1]; flash(o.k, out.length > 1 ? out[0].t + ' \u00b7 ' + o.t : o.t, o.rk); }
   }
 
+  document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.id === 'uiscale') { try { localStorage.setItem(UIKEY, String(+ev.target.value / 100)); } catch (e) {} applyUi(); }
+  });
+  document.addEventListener('pointerdown', function (ev) { if (ev.target && ev.target.id === 'uiscale') uiDrag = true; }, true);
+  window.addEventListener('pointerup', function () { uiDrag = false; });
+  window.addEventListener('pointercancel', function () { uiDrag = false; });
+  window.addEventListener('resize', applyUi);
+
   // ---------- main loop ----------
   function tick() {
     var now = Date.now(), el = (now - S.wall) / 1000;
@@ -893,7 +910,7 @@
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
-    if (!hold && sigNow() !== lastSig) render(); else refresh();
+    if (!hold && !uiDrag && sigNow() !== lastSig) render(); else refresh();
   }
 
   // ---------- boot ----------
@@ -901,7 +918,7 @@
     S = loadSave();
     var fresh = !S;
     if (fresh) { S = E.newState(); S.created = Date.now(); S.wall = Date.now(); }
-    $('ver').textContent = 'v' + E.GAME_VERSION;
+    $('ver').textContent = 'v' + E.GAME_VERSION; applyUi();
     renderRes();
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });

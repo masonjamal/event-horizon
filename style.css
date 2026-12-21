@@ -132,8 +132,12 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
   #toast { bottom: 24px; }
 }
 /* denser on big monitors: smaller text and boxes, more fits on screen (a 2K monitor shows the same layout "zoomed out") */
-@media (min-width: 1700px) { body { zoom: .9; } #app { height: calc(100dvh / .9); } }
-@media (min-width: 2200px) { body { zoom: .78; } #app { height: calc(100dvh / .78); } }
+/* v0.3.6.1: --ui is the Screen size slider (More > Settings, PC layout only, stored per device). 1 = auto. */
+:root { --ui: 1; }
+@media (min-width: 1000px) { body { zoom: var(--ui); } #app { height: calc(100dvh / var(--ui)); } }
+@media (min-width: 1700px) { body { zoom: calc(.9 * var(--ui)); } #app { height: calc(100dvh / (.9 * var(--ui))); } }
+@media (min-width: 2200px) { body { zoom: calc(.78 * var(--ui)); } #app { height: calc(100dvh / (.78 * var(--ui))); } }
+#uiscale { width: 100%; accent-color: var(--accent); margin: 8px 0 2px; }
 
 /* telemetry card (PC layout only) */
 .telem { padding: 10px 12px; background: linear-gradient(180deg, #0f0d19, var(--panel)); }
