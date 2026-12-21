@@ -110,7 +110,7 @@ async def main():
             await milestones(page, tag, False)
             await page.screenshot(path=os.path.join(SHOTS, f'v036-{w}-full.png'))
             await ctx.close()
-        # v0.3.6.1: Screen size slider (PC layout, this device only)
+        # v0.3.6.2: Screen size slider (PC layout, this device only)
         for (w, h, base) in [(1280, 720, 1.0), (1920, 1080, .9), (2560, 1440, .78)]:
             tag = f'slider {w}: '
             ctx, page = await newpage(b, w, h)
@@ -142,6 +142,12 @@ async def main():
             await ctx.close()
         ctx, page = await newpage(b, 390, 844)
         check('phone: no slider, no zoom', not await page.query_selector('#uiscale') and await page.evaluate("+getComputedStyle(document.body).zoom") == 1)
+        await ctx.close()
+        # v0.3.6.2: the Faculty empty-state text depends on whether anything was bought
+        ctx, page = await newpage(b, 1280, 720)
+        await page.evaluate("(()=>{const S=__EH.S;S.upg={};__EH.E.UPGRADE_IDS.forEach(id=>{S.upg[id]=true});S.xp.done={spin:1,shadow:1,hawk:1,tidal:1,pulse:1}})()"); await settle(page, 800)
+        t = await page.evaluate("document.getElementById('colL').innerText")
+        check('Faculty text when everything is bought: no "build a couple of labs"', 'Nothing new on the board' in t and 'Build a couple of labs' not in t)
         await ctx.close()
         # reduced motion: flashes become a plain quiet line
         ctx, page = await newpage(b, 1280, 720, reduced_motion='reduce')

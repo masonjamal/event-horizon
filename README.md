@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.6.1)
+## What's in it (v0.3.6.2)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -59,6 +59,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 ## Version history
 - **0.3.3** cloud sync (Cloudflare Worker + KV), link codes, conflict rule with Swap, More > Cloud sync card. No save schema change (sync settings live outside the game save). Backup of the previous version: branch `backup-v0.3.2`.
 - **0.3.4** the Cloud sync address field is prefilled with the project Worker, so a new device only needs the link code (or just Create). Backup of the previous version: branch `backup-v0.3.3`.
+- **0.3.6.2** the Faculty card no longer says "build a couple of labs" once you have bought upgrades; it says nothing new is on the board and what brings new ideas. Text only. Backup of the previous version: branch `backup-v0.3.6.1`.
 - **0.3.6.1** Screen size slider: More > Settings (PC layout only) scales the whole layout from 70% to 140% of the automatic density (the 2K zoom stays the 100% setting). Stored on this device only (not in the save), capped so three columns always fit, Reset returns to auto. No save change. Backup of the previous version: branch `backup-v0.3.6`.
 - **0.3.6** milestone flashes and scene overlays: when a ring is built, a problem is solved, a rescue is done, or a new destination or the Deep unlocks, a short banner and a soft glow show on the scene and fade by themselves (no tap, no popup; reduced motion or the calm-scene setting turns it into a plain quiet line). On the wide layout only: orbit radius rings with small labels, a time-dilation readout by the station, and a thin trajectory line for each trip out. No save change. Backup of the previous version: branch `backup-v0.3.5`.
 - **0.3.5** widescreen PC layout: on a window 1000 px or wider the game shows three columns (Station + Orbit | scene, Telemetry, Deep, Diary | Trips, Crew, More) with no bottom nav, and switches back to the phone layout when narrow. Denser on big monitors (zoomed out at 1700 px and 2200 px wide). New Telemetry card on the wide layout (production sparklines, hull / orbit / time-dilation gauges, station clock; history is in memory only). A short intro animation on open (never blocks taps, off for reduced motion, `?nointro` skips it). No save change. Backup of the previous version: branch `backup-v0.3.4`.

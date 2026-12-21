@@ -326,7 +326,7 @@
     });
     var ups = E.UPGRADE_IDS.filter(function (id) { return E.upgradeVisible(S, id); });
     h += '<h2>The Faculty</h2>';
-    if (!ups.length) h += '<div class="card muted small">The Faculty is thinking. Build a couple of labs and new ideas will turn up.</div>';
+    if (!ups.length) h += '<div class="card muted small">' + (Object.keys(S.upg).length ? 'Nothing new on the board right now. New ideas turn up when Faculty experiments finish, trips go farther and the orbit moves in.' : 'The Faculty is thinking. Build a couple of labs and new ideas will turn up.') + '</div>';
     ups.forEach(function (id) {
       var u = E.UPGRADES[id];
       h += '<div class="card"><b>' + u.name + '</b><div class="small">' + u.fx + '</div><div class="muted small">' + u.blurb + '</div>' +

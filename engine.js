@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 4;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.6.1';
+  var GAME_VERSION = '0.3.6.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
