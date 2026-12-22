@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.2';
+  var GAME_VERSION = '0.3.8.2b';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -282,12 +282,12 @@
       choices: [
         { id: 'trade', label: 'Trade 2 Strangelets', desc: 'Costs 2 Strangelets. You get supplies and a tank of energy.', cost: { exotic: 2 }, tag: 'take',
           run: function (s, rng) {
-            var g = grant(s, { supplies: 40, energy: sc(s, 'energy', 300, 200) });
+            var g = grant(s, { supplies: sc(s, 'supplies', 120, 40), energy: sc(s, 'energy', 300, 200) });
             return { title: 'Trader: deal', text: 'The drone weighed the Strangelets for a long time and paid fairly. ' + g + '.', diary: 'you traded with a ghost and came out ahead. i have been trading with ghosts for a long time. nobody has come out ahead.' };
           } },
         { id: 'haggle', label: 'Haggle (1 Strangelet)', desc: 'Costs 1 Strangelet. Might pay off big. Might not.', cost: { exotic: 1 }, tag: 'bold',
           run: function (s, rng) {
-            if (rng() < 0.45) { var g = grant(s, { exotic: 3, supplies: 20 }); return { title: 'Trader: haggled', text: 'The drone, confused, paid triple. ' + g + '.', diary: 'you haggled with a machine that does not know what money is. it paid triple. i am a little proud.' }; }
+            if (rng() < 0.45) { var g = grant(s, { exotic: 3, supplies: sc(s, 'supplies', 60, 20) }); return { title: 'Trader: haggled', text: 'The drone, confused, paid triple. ' + g + '.', diary: 'you haggled with a machine that does not know what money is. it paid triple. i am a little proud.' }; }
             return { title: 'Trader: no deal', text: 'The drone did not understand the offer and kept the Strangelet. Nobody is hurt.', diary: 'you haggled and lost. the drone drifted off with your strangelet and a very clear conscience.' };
           } },
         { id: 'decline', label: 'Wave it off', desc: 'Free. The drone moves on.', cost: {}, tag: 'leave',
