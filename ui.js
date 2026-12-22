@@ -15,7 +15,7 @@
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
   var sel = { dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, resc: {} };
-  var stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
+  var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- util ----------
@@ -40,11 +40,27 @@
     return h + 'h ' + (m % 60) + 'm';
   }
   function pct(x) { return Math.round(x * 100) + '%'; }
+  // v0.3.8.4: resource icons. Text carries a marker (tok) and mk() turns it into the icon, so live text and static cards share one path.
+  // The icon replaces the word; the word stays as its accessible label and hover tip.
+  var ICONS = {
+    energy: '<path d="M8 .5 9.9 6.1 15.5 8 9.9 9.9 8 15.5 6.1 9.9.5 8 6.1 6.1z" fill="currentColor"/>',
+    research: '<g fill="none" stroke="currentColor" stroke-width="1.3"><ellipse cx="8" cy="8" rx="7" ry="2.9" transform="rotate(45 8 8)"/><ellipse cx="8" cy="8" rx="7" ry="2.9" transform="rotate(-45 8 8)"/></g><circle cx="8" cy="8" r="1.8" fill="currentColor"/>',
+    supplies: '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M2 6h12M2 10h12M4.5 10l7-4"/></g>',
+    exotic: '<path d="M8.2 8.1c-.1-1 1.7-.9 1.6.5-.2 1.9-3.6 1.7-3.5-.9C6.5 4.500 11.800 4.400 11.900 8.500c.1 4.600-7.700 5.700-8.900.4C1.900 3.800 7.400.2 12.100 2.600" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    scrap: '<path d="M2.500 2 11 3.200 14.500 7.500 9.500 8.200 12 14 3 12.500 5 7z" fill="currentColor"/><circle cx="6.500" cy="4.800" r="1.200" fill="#12101c"/>',
+    lens: '<path d="M8 1C13.500 4.500 13.500 11.500 8 15 2.500 11.500 2.500 4.500 8 1z" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="1.4"/><path d="M6.300 5.200c-.8 1.700-.8 3.900 0 5.600" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>'
+  };
+  var ICON_NAME = { energy: 'energy', research: 'research', supplies: 'supplies', exotic: 'Strangelets', scrap: 'scrap', lens: 'lens glass' };
+  function ic(k) { return '<span class="ri ri-' + k + '" role="img" aria-label="' + ICON_NAME[k] + '" title="' + ICON_NAME[k] + '"><svg viewBox="0 0 16 16" aria-hidden="true">' + ICONS[k] + '</svg></span>'; }
+  function tok(k) { return '\u0002' + k + '\u0002'; }
+  function amt(n, k) { return n + '\u00a0' + tok(k); }
+  function mk(t) { return esc(t).replace(/\u0002(\w+)\u0002/g, function (m, k) { return ic(k); }); }
   function costStr(c) {
     var out = [];
-    for (var k in c) out.push(fmt(Math.ceil(c[k])) + ' ' + E.resName(k, Math.ceil(c[k])));
+    for (var k in c) out.push(amt(fmt(Math.ceil(c[k])), k));
     return out.join(' + ');
   }
+  function costH(c) { return mk(costStr(c)); }
   function toast(msg) {
     if (!msg) return;
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -159,14 +175,32 @@
   function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); return g; }
   function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
   function lootText(l) {
-    var o = [rng2(l.sup) + ' supplies'];
-    if (l.scrap) o.push(rng2(l.scrap) + ' scrap');
-    if (l.lens) o.push(rng2(l.lens) + ' lens glass');
-    if (l.exo) o.push((l.exo.chance < 1 ? rng2([l.exo.min, l.exo.max]) + ' Strangelets (' + Math.round(l.exo.chance * 100) + '% chance)' : rng2([l.exo.min, l.exo.max]) + ' Strangelets'));
-    if (l.res) o.push(rng2(l.res) + ' research');
+    var o = [amt(rng2(l.sup), 'supplies')];
+    if (l.scrap) o.push(amt(rng2(l.scrap), 'scrap'));
+    if (l.lens) o.push(amt(rng2(l.lens), 'lens'));
+    if (l.exo) o.push(amt(rng2([l.exo.min, l.exo.max]), 'exotic') + (l.exo.chance < 1 ? ' (' + Math.round(l.exo.chance * 100) + '% chance)' : ''));
+    if (l.res) o.push(amt(rng2(l.res), 'research'));
     return o.join(' \u00b7 ');
   }
   function riskText(r) { return pct(r) + ' risk'; }
+  function planText(p) {
+    var g = E.GEAR_IDS.filter(function (id) { return p.gear[id]; }).map(function (id) { return E.GEAR[id].name; });
+    return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '');
+  }
+  function stopText(why, p) {
+    if (why === 'hull') return 'the hull is low.';
+    if (why.indexOf('res:') === 0) { var k = why.slice(4); return 'it would dip under your reserve of ' + amt(fmt(E.autoReserve(S)[k]), k) + '.'; }
+    return why;
+  }
+  var WAIT = { stranded: 'Paused until everyone is home.', out: 'Waiting for the crew to get back.', rail: 'Waiting for a free rail.', locked: 'Waiting.', first: 'Send the first Skirt trip yourself.', noplan: '' };
+  function autoText() {
+    var a = S.auto, p = a.plan;
+    if (!p) return 'Launch a trip once, then it can repeat.';
+    var t = planText(p) + '. ';
+    if (a.on) { var c = E.autoCheck(S); t += c.wait === 'tired' ? 'Letting ' + E.CREW[p.lead].name + ' rest, then off again.' : c.wait ? WAIT[c.wait] : 'Launching.'; }
+    else t += a.why ? 'Stopped: ' + stopText(a.why, p) : 'Base pay, only while the game is open.';
+    return t + (a.last ? ' Last repeat, ' + a.last : '');
+  }
   function bindText(key) {
     var p = key.split(':'), r = E.rates(S), i;
     switch (p[0]) {
@@ -216,7 +250,7 @@
       case 'evleft': return S.ev.pending ? fmtTime(S.ev.pending.exp - S.clock) + ' left' : '';
       case 'buyl':
         var q = S.set.qty, bn = E.qtyOf(S, p[1], q);
-        return q === '1' || bn < 1 ? 'Build \u00b7 ' + fmt(E.buildingCost(S, p[1])) + ' energy' : 'Build \u00d7' + bn + ' \u00b7 ' + fmt(E.buildingCostN(S, p[1], bn)) + ' energy';
+        return q === '1' || bn < 1 ? 'Build \u00b7 ' + amt(fmt(E.buildingCost(S, p[1])), 'energy') : 'Build \u00d7' + bn + ' \u00b7 ' + amt(fmt(E.buildingCostN(S, p[1], bn)), 'energy');
       case 'cnt': return '\u00d7' + S.bld[p[1]];
       case 'mlv': return (S.obs.lv[+p[1]] || 0) + '/' + E.microMax(S);
       case 'mcost': return 'Tune \u00b7 ' + costStr(E.microCost(S, +p[1]));
@@ -228,6 +262,8 @@
       case 'yieldl': return 'yield ' + '\u00d7' + r.yield.toFixed(2);
       case 'stressl': return 'hull ' + (S.breach ? 'BREACH' : (r.drain > 0 ? '-' + (r.drain * 60).toFixed(2) + '/min' : 'steady')) + ' \u00b7 repair +' + (r.repair * 60).toFixed(1) + '/min';
       case 'syncst': return syncStatus();
+      case 'autost': return autoText();
+      case 'streak': return streakText();
       case 'catch': return '';
     }
     return '';
@@ -301,7 +337,11 @@
   function refresh() {
     var i, n;
     n = document.querySelectorAll('[data-bind]');
-    for (i = 0; i < n.length; i++) { var t = bindText(n[i].getAttribute('data-bind')); if (n[i].textContent !== t) n[i].textContent = t; }
+    for (i = 0; i < n.length; i++) {
+      var t = bindText(n[i].getAttribute('data-bind'));
+      if (t.indexOf('\u0002') >= 0) { if (n[i].__ic !== t) { n[i].innerHTML = mk(t); n[i].__ic = t; } }
+      else if (n[i].__ic || n[i].textContent !== t) { n[i].textContent = t; n[i].__ic = null; }
+    }
     n = document.querySelectorAll('[data-bar]');
     for (i = 0; i < n.length; i++) {
       var v = Math.max(0, Math.min(1, barVal(n[i].getAttribute('data-bar'))));
@@ -323,8 +363,8 @@
   function tuneCount() { var now = Date.now(); if (now - tuneCache.t > 400) tuneCache = { t: now, v: E.deepOpen(S) ? E.tuneAll(S, true).n : 0 }; return tuneCache.v; }
 
   // ---------- render ----------
-  function chip(label, key) { return '<div class="chip"><small>' + label + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
-  function renderRes() { $('res').innerHTML = chip('Energy', 'energy') + chip('Research', 'research') + chip('Supplies', 'supplies') + chip('Strangelets', 'exotic'); }
+  function chip(key) { return '<div class="chip"><small>' + ic(key) + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
+  function renderRes() { $('res').innerHTML = chip('energy') + chip('research') + chip('supplies') + chip('exotic'); }
 
   var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Diary'], ['more', '\u22ef', 'More']];
   function renderNav() {
@@ -363,7 +403,7 @@
     ups.forEach(function (id) {
       var u = E.UPGRADES[id];
       h += '<div class="card"><b>' + u.name + '</b><div class="small">' + u.fx + '</div><div class="muted small">' + u.blurb + '</div>' +
-        '<button class="btn" data-act="upg" data-id="' + id + '" data-can="u:' + id + '">Research \u00b7 ' + costStr(u.cost) + '</button></div>';
+        '<button class="btn" data-act="upg" data-id="' + id + '" data-can="u:' + id + '">Research \u00b7 ' + costH(u.cost) + '</button></div>';
     });
     var done = E.UPGRADE_IDS.filter(function (id) { return S.upg[id]; });
     if (done.length) h += '<div class="muted small" style="margin:4px 2px">Researched: ' + done.map(function (id) { return E.UPGRADES[id].name; }).join(', ') + '</div>';
@@ -378,7 +418,7 @@
   function pWorkshop() {
     var fx = E.partFx(S), h = '<h2>Workshop</h2><div class="card"><div class="row mats">' +
       [['scrap', 'Scrap', 'Debris Field'], ['lens', 'Lens glass', 'Photon Ring'], ['exotic', 'Strangelets', 'The Skirt']].map(function (m) {
-        return '<div><small class="muted">' + m[1] + '</small><b data-bind="mat:' + m[0] + '"></b><small class="muted">' + m[2] + '</small></div>';
+        return '<div><small class="muted">' + ic(m[0]) + '</small><b data-bind="mat:' + m[0] + '"></b><small class="muted">' + m[2] + '</small></div>';
       }).join('') + '</div></div>';
     if (S.ws.offer) {
       h += '<div class="card next offer"><b>Pick one part</b> <span class="muted small">for ' + E.WS[S.ws.offer.line].name + '</span>' + S.ws.offer.list.map(function (p, i) {
@@ -425,7 +465,7 @@
       var x = E.XP[id]; any = true;
       h += '<div class="card"><b>' + x.name + '</b><div class="muted small">' + x.blurb + '</div>' +
         '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.xpDuration(S, id)) + ' \u00b7 unlocks <b>' + E.UPGRADES[x.unlock].name + '</b></div>' +
-        '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costStr(x.cost) + '</button></div>';
+        '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costH(x.cost) + '</button></div>';
     });
     var done = E.XP_IDS.filter(function (id) { return S.xp.done[id]; });
     if (!any && !done.length) h += '<div class="card muted small">Nothing to test yet.</div>';
@@ -445,7 +485,7 @@
     var r = E.rates(S), worst = 0, miss = [];
     for (var k in c) {
       var need = c[k] - S.res[k]; if (need <= 1e-9) continue;
-      if (k === 'exotic' || !(r[k] > 0)) { miss.push(fmt(need) + ' more ' + E.resName(k, need)); continue; }
+      if (k === 'exotic' || !(r[k] > 0)) { miss.push(fmt(need) + ' more ' + tok(k)); continue; }
       worst = Math.max(worst, need / r[k]);
     }
     if (miss.length) return 'needs ' + miss.join(', ') + (worst > 0 ? ' (and ' + fmtTime(worst) + ' of income)' : '');
@@ -484,6 +524,19 @@
     ['energy', 'research', 'supplies'].forEach(function (k) { if (w[k] > 0.2) out.push('+' + Math.round(w[k] * pw * 100) + '% ' + k); });
     return 'Up to ' + out.join(', ');
   }
+  // v0.3.8.4: where the tune-in streak stands and what it is worth (rules in engine.js STREAK).
+  function streakText() {
+    var n = S.op.streak || 0, k = E.STREAK, a = S.op.active, next = pct(Math.min(n + 1, k.top) * k.step);
+    var t = 'Next clean tune-in cuts up to ' + next + ' off the running problem. ';
+    if (!a) return t + 'Nothing running right now.';
+    var done = a.cut || 0, full = a.end - a.start + done;
+    return t + 'This problem so far: ' + Math.round(done / full * 100) + '% off (' + fmtTime(done) + '), limit ' + pct(k.cap) + '.';
+  }
+  function streakCard() {
+    var k = E.STREAK;
+    return '<div class="card streak"><b>Tune-in streak: ' + (S.op.streak || 0) + '</b><div class="small" data-bind="streak"></div>' +
+      '<div class="muted small">Each step is ' + pct(k.step) + ', up to ' + pct(k.step * k.top) + ' a log. A wrong tap resets it. Tune in on a stranded crew\u2019s radio logs.</div></div>';
+  }
   function reqNames(id) {
     var o = E.OP[id], a = o.req.map(function (x) { return E.OP[x].name; });
     if (o.any) a.push('one of ' + o.any.map(function (x) { return E.OP[x].name; }).join(' / '));
@@ -501,7 +554,7 @@
     var n = S.obs.rings, mm = E.microMax(S), h = '<h2>Ring Observatory</h2>';
     h += '<div class="card"><div class="row"><div><b>' + n + ' ring' + (n === 1 ? '' : 's') + ' built</b><div class="muted small">Permanent bonuses. Each one is added to the scene around the hole.</div></div></div><div class="small" style="margin-top:6px" data-bind="ringb"></div></div>';
     h += '<div class="card"><div class="row"><div><b>' + esc(E.ringName(n)) + '</b> <span class="tag">tier ' + (n + 1) + '</span> ' + pinBtn('ring') + '<div class="muted small">' + kindText(n) + '</div></div></div>' +
-      '<button class="btn go" data-act="ring" data-can="ring">Build \u00b7 ' + costStr(E.ringCost(n)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:ring"></div></div>';
+      '<button class="btn go" data-act="ring" data-can="ring">Build \u00b7 ' + costH(E.ringCost(n)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:ring"></div></div>';
     if (n) {
       h += '<div class="muted small" style="margin:8px 2px 0">Tune each ring up to ' + mm + ' times. Small, cheap, permanent.</div>';
       var idxs = [], tunedN = 0, i;
@@ -520,6 +573,7 @@
   }
   function pProblems() {
     var h = '<h2>Open Problems</h2><div class="muted small" style="margin:0 2px 8px">The Faculty\'s big questions. Some answers close others: you are choosing what kind of station this is. Timers keep running while the app is closed.</div>';
+    h += streakCard();
     var a = S.op.active, solved = [], i, id;
     if (a) {
       var nm = a.id === 'frontier' ? 'A new question' : E.OP[a.id].name;
@@ -531,13 +585,13 @@
       var st = E.opStatus(S, id), o = E.OP[id];
       if (st === 'solved') solved.push(id);
       else if (st === 'open') h += '<div class="card"><b>' + esc(o.name) + '</b> ' + pinBtn('op', id) + '<div class="small">' + esc(o.perk) + '</div><div class="muted small">' + esc(o.blurb) + '</div>' +
-        '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, id)) + '</div><button class="btn" data-act="opstart" data-id="' + id + '" data-can="op:' + id + '">Start \u00b7 ' + costStr(E.opCost(S, id)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:' + id + '"></div></div>';
+        '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, id)) + '</div><button class="btn" data-act="opstart" data-id="' + id + '" data-can="op:' + id + '">Start \u00b7 ' + costH(E.opCost(S, id)) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:' + id + '"></div></div>';
       else if (st === 'locked') locked += '<div class="muted small dim">\u25cb ' + esc(o.name) + ' \u2014 needs ' + esc(reqNames(id)) + '</div>';
       else if (st === 'closed') closed += '<div class="muted small dim">\u2715 ' + esc(o.name) + ' \u2014 closed by ' + esc(E.OP[E.opClosedBy(S, id)].name) + '</div>';
     }
     var fs = E.opStatus(S, 'frontier');
     if (fs === 'open') h += '<div class="card"><b>A new question</b> <span class="muted small">\u00d7' + S.op.frontier + ' answered</span> ' + pinBtn('op', 'frontier') + '<div class="small">Rings 3% stronger per answer (softcapped). Never runs out.</div><div class="muted small">The Faculty keeps asking. The answers keep being a little worse than the questions.</div>' +
-      '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, 'frontier')) + '</div><button class="btn" data-act="opstart" data-id="frontier" data-can="op:frontier">Start \u00b7 ' + costStr(E.opCost(S, 'frontier')) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:frontier"></div></div>';
+      '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.opDuration(S, 'frontier')) + '</div><button class="btn" data-act="opstart" data-id="frontier" data-can="op:frontier">Start \u00b7 ' + costH(E.opCost(S, 'frontier')) + '</button><div class="small muted" style="margin-top:6px" data-bind="eta:op:frontier"></div></div>';
     else if (fs === 'locked') locked += '<div class="muted small dim">\u25cb A new question \u2014 after ' + E.FRONTIER.need + ' problems are solved</div>';
     if (locked || closed) h += '<div class="card dimcard">' + locked + closed + '</div>';
     if (solved.length) {
@@ -563,7 +617,7 @@
     var trips = 0; E.DEST_IDS.forEach(function (d) { trips += S.trips[d] || 0; });
     var answered = Math.max(0, S.ev.count - S.ev.missed - (S.ev.pending ? 1 : 0));
     var rows = [['Time played', fmtLong(S.clock)], ['Rings built', String(S.obs.rings)],
-      ['Open Problems solved', String(E.opSolvedCount(S)) + (S.op.frontier ? ' +' + S.op.frontier : '')], ['Rescues', String(S.rescues)],
+      ['Open Problems solved', String(E.opSolvedCount(S)) + (S.op.frontier ? ' +' + S.op.frontier : '')], ['Rescues', String(S.rescues)], ['Tune-in streak', String(S.op.streak || 0)],
       ['Expeditions', String(trips)], ['Events answered', String(answered)], ['Workshop levels', String(S.ws.lv.scoop + S.ws.lv.lens + S.ws.lv.core)], ['Parts fitted', String(S.ws.parts.length)]];
     return '<div class="card statcard"><div class="brand"><b>EVENT HORIZON</b> <span class="muted">v' + E.GAME_VERSION + '</span></div><div class="muted small">Station report</div>' +
       '<div class="stats big">' + rows.map(function (r) { return '<div class="stat"><small>' + r[0] + '</small><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>' +
@@ -584,7 +638,7 @@
       (S.breach || S.hull < E.HULLKIT.below ? '<button class="btn go" data-act="hullkit" data-can="hullkit" data-bind="hullkit"></button><div class="muted small">One press: hull +' + E.HULLKIT.heal + '%.</div>' : '') +
       '<div class="ladder">' + E.ORBITS.map(function (r, i) { return '<i class="' + (i < S.orbit ? 'done' : i === S.orbit ? 'now' : '') + '" title="' + r + ' Rs"></i>'; }).join('') + '</div></div>';
     h += '<div class="muted small" style="margin:4px 2px">Closer orbits run the station deeper in the hole\'s time well: more of the outside universe arrives per station-second. Yield is dilation cubed. The tides get harsher too.</div>';
-    h += c ? '<button class="btn go" data-act="orbit" data-can="orbit">Move closer to ' + E.ORBITS[S.orbit + 1] + ' Rs \u00b7 ' + costStr(c) + '</button>' : '<div class="card muted">You are as close as this station can go.</div>';
+    h += c ? '<button class="btn go" data-act="orbit" data-can="orbit">Move closer to ' + E.ORBITS[S.orbit + 1] + ' Rs \u00b7 ' + costH(c) + '</button>' : '<div class="card muted">You are as close as this station can go.</div>';
     h += '<button class="btn alt" data-act="back"' + (S.orbit <= 0 ? ' disabled' : '') + '>Back off one step (free)</button>';
     return h;
   }
@@ -663,7 +717,7 @@
     var h = '';
     if (!S.flags.signal) return '<div class="card muted">Nothing out there yet. Keep researching.</div>';
     if (!S.bayBuilt) {
-      return '<div class="card"><b>Launch Bay</b><div class="muted small">A rail and a hangar so crew can go and look at the signal. Cost: 100 energy + 10 supplies.</div>' +
+      return '<div class="card"><b>Launch Bay</b><div class="muted small">A rail and a hangar so crew can go and look at the signal. Cost: ' + costH({ energy: 100, supplies: 10 }) + '</div>' +
         '<button class="btn go" data-act="bay" data-can="bay">Build Launch Bay</button></div>';
     }
     // stranded first, they matter
@@ -673,7 +727,7 @@
         '<div class="small muted" style="margin-top:6px" data-bind="strt:' + st.id + '"></div>';
       st.logs.forEach(function (l, i) {
         h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + esc(l.decoded ? l.text : l.garbled);
-        if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costStr({ research: E.decodeCost(S) }) + '</button>';
+        if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costH({ research: E.decodeCost(S) }) + '</button>';
         h += '</div>';
       });
       if (st.rescue) {
@@ -716,12 +770,14 @@
     h += '<div class="small muted" style="margin-top:12px">Gear and kits (used up each trip)</div><div class="chips">' + E.GEAR_IDS.map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '">' + g.name +
-        '<small>' + (g.cost ? costStr(g.cost) : '<span data-bind="kit:' + id + '"></span>') + ' \u00b7 ' + (g.fx || (Math.round(g.risk * 100) + '% risk')) + '</small></button>';
+        '<small>' + (g.cost ? costH(g.cost) : '<span data-bind="kit:' + id + '"></span>') + ' \u00b7 ' + (g.fx || (Math.round(g.risk * 100) + '% risk')) + '</small></button>';
     }).join('') + '</div>';
     h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
-    h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button></div>';
+    h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
+    h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
+      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (S.auto.plan ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
     h += '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
     return h;
   }
@@ -750,6 +806,8 @@
       [['full', 'Full'], ['slow', 'Slow'], ['pause', 'Pause']].map(function (q) { return '<button class="pick mini' + (bgPref() === q[0] ? ' on' : '') + '" data-act="setbg" data-id="' + q[0] + '" aria-pressed="' + (bgPref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       (isWide() ? '<div class="small" style="margin-top:12px"><b>Screen size</b> <span class="muted">this device only</span> <b id="uival" style="float:right">' + Math.round(uiPref() * 100) + '%</b></div>' +
         '<input type="range" id="uiscale" min="70" max="140" step="5" value="' + Math.round(uiPref() * 100) + '" aria-label="Screen size"><div class="row"><span class="muted small">smaller &larr; 100% = auto &rarr; bigger</span><button class="pick mini" data-act="uireset">Reset</button></div>' : '') +
+      '<div class="small" style="margin-top:12px"><b>Repeat trip reserve</b> <span class="muted">never spends below ' + mk(costStr(E.autoReserve(S))) + '</span></div><div class="chips">' +
+      [['low', 'Low'], ['safe', 'Safe'], ['high', 'High']].map(function (q) { return '<button class="pick mini' + (S.auto.reserve === q[0] ? ' on' : '') + '" data-act="setres" data-id="' + q[0] + '" aria-pressed="' + (S.auto.reserve === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="small" style="margin-top:12px"><b>Number format</b> <span class="muted">12.3M or 1.23e7</span></div><div class="chips">' +
       [['short', 'Short'], ['sci', 'Scientific']].map(function (q) { return '<button class="pick mini' + (S.set.fmt === q[0] ? ' on' : '') + '" data-act="setfmt" data-id="' + q[0] + '" aria-pressed="' + (S.set.fmt === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
@@ -786,7 +844,7 @@
       var d = E.EVENTS[S.ev.pending.id], cs = E.eventChoices(S);
       return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(d.title) + '</h3><p>' + esc(d.body(S)) + '</p>' +
         cs.map(function (q) {
-          return '<button class="btn choice" data-act="evpick" data-id="' + q.id + '" data-can="ev:' + q.id + '"><b>' + esc(q.label) + '</b><br><span class="small muted">' + esc((q.scaled ? 'Costs ' + costStr(q.cost) + '. ' : '') + q.desc) + (q.why && !q.can ? ' \u00b7 ' + esc(q.why) : '') + '</span></button>';
+          return '<button class="btn choice" data-act="evpick" data-id="' + q.id + '" data-can="ev:' + q.id + '"><b>' + esc(q.label) + '</b><br><span class="small muted">' + mk((q.scaled ? 'Costs ' + costStr(q.cost) + '. ' : '') + q.desc) + (q.why && !q.can ? ' \u00b7 ' + esc(q.why) : '') + '</span></button>';
         }).join('') + '<button class="btn alt" data-act="evclose">Decide later</button></div></div>';
     }
     if (!m) return '';
@@ -794,7 +852,7 @@
   }
 
   function sigNow() {
-    return [tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [S.auto.on, S.auto.why, S.auto.reserve, S.auto.plan ? planText(S.auto.plan) : '', tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
@@ -802,7 +860,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -869,6 +927,8 @@
       case 'lead': sel.lead = id; break;
       case 'gear': sel[id] = !sel[id]; break;
       case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) E.GEAR_IDS.forEach(function (g) { sel[g] = false; }); break;
+      case 'auto': r = E.setAuto(S, !S.auto.on); break;
+      case 'setres': r = E.setReserve(S, id); break;
       case 'stview': stView = id; window.scrollTo(0, 0); break;
       case 'wsbuy': r = E.wsBuy(S, id); if (r.ok) wsArm = Date.now() + 700; break;
       case 'wspick': r = E.wsPick(S, +id); break;
@@ -1061,6 +1121,8 @@
     lastPend = pend;
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
+    if (wasAuto && !S.auto.on && S.auto.why) toast('Repeat trip stopped.');
+    wasAuto = S.auto.on;
     milestones();
     sampleHist(false);
     save(false);

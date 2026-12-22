@@ -202,3 +202,14 @@ body.nointro #intro { display: none; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; } .tags .tag { margin-left: 0; }
 .bar.heat i { background: var(--accent); } .bar.heat.fat i { background: var(--warn); } .bar.heat.low i { background: var(--bad); }
 @media (max-width: 440px) { #res .chip { padding: 6px 5px; } #res .chip small { font-size: 9.5px; letter-spacing: 0; } }
+
+/* v0.3.8.4: resource icons (Static & Smoke colors) and the Repeat last trip row */
+.ri { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -.2em; }
+.ri svg { display: block; width: 100%; height: 100%; }
+.ri-energy { color: #ffc857; } .ri-research { color: #3fd6cb; } .ri-supplies { color: #ff7a3d; }
+.ri-exotic { color: #a78bfa; } .ri-scrap { color: #b9b4c9; } .ri-lens { color: #9fd8ff; }
+.btn.go .ri { background: #1b1004; border-radius: 5px; padding: 2px; width: 1.35em; height: 1.35em; vertical-align: -.33em; }
+.chip small .ri { width: 17px; height: 17px; vertical-align: top; }
+.mats small .ri { width: 17px; height: 17px; }
+.autorow { align-items: center; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.autorow .pick { flex: none; min-width: 58px; text-align: center; }

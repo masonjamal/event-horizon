@@ -19,6 +19,9 @@ VIB = "window.__vib=0; navigator.vibrate=function(){window.__vib++; return true;
 def seed(wall_ago_ms):
     return VIB + "if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');var o=JSON.parse(" + json.dumps(FIX) + ");o.wall=Date.now()-" + str(wall_ago_ms) + ";localStorage.setItem('eh_save_v1',JSON.stringify(o));}"
 
+async def words(page, sel):      # v0.3.8.4: icons stand in for resource words; read them back through their labels
+    return await page.locator(sel).first.evaluate("e=>{const c=e.cloneNode(true);c.querySelectorAll('.ri').forEach(i=>i.replaceWith(i.getAttribute('aria-label')));e.parentNode.insertBefore(c,e);const t=c.innerText;c.remove();return t}")
+
 async def newpage(b, ago=20000, touch=True):
     ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=touch, has_touch=touch)
     await ctx.add_init_script(seed(ago))
@@ -54,11 +57,11 @@ async def main():
         ctx, page = await newpage(b)
         cdp = await ctx.new_cdp_session(page)
         got = await page.evaluate("({v:__EH.S.v,gv:__EH.S.gv,rings:__EH.S.obs.rings,pin:__EH.S.pin,set:__EH.S.set,solved:Object.keys(__EH.S.op.solved),note:__EH.S.diary.filter(d=>/updated to 0\\.3\\.1/.test(d.text)).length})")
-        check('v0.3.0 save upgrades to schema v5 / 0.3.3, rings and problems kept', got['v'] == 5 and got['gv'] == '0.3.8.3' and got['rings'] == 5 and got['solved'] == ['nohair'], got)
+        check('v0.3.0 save upgrades to schema v5 / 0.3.3, rings and problems kept', got['v'] == 5 and got['gv'] == '0.3.8.4' and got['rings'] == 5 and got['solved'] == ['nohair'], got)
         check('defaults: no pin, haptics on, normal hold, x1, short numbers', got['pin'] is None and got['set']['haptics'] and got['set']['hold'] == 'normal' and got['set']['qty'] == '1' and got['set']['fmt'] == 'short' and not got['set']['lite'], got['set'])
         check('one quiet update note, no popup', got['note'] == 1 and not await page.query_selector('.modal'))
-        check('cache is eh-0.3.7', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.8.3') && !k.includes('eh-0.3.2'))"))
-        check('version shown', (await page.inner_text('#ver')) == 'v0.3.8.3')
+        check('cache is eh-0.3.7', await page.evaluate("navigator.serviceWorker.ready.then(()=>caches.keys()).then(k=>k.includes('eh-0.3.8.4') && !k.includes('eh-0.3.2'))"))
+        check('version shown', (await page.inner_text('#ver')) == 'v0.3.8.4')
         nav = await page.evaluate("[...document.querySelectorAll('#nav button')].map(b=>Math.round(b.getBoundingClientRect().right))")
         check('six tabs still fit 390 px, no sideways scroll', nav[-1] <= 390 and await page.evaluate("document.documentElement.scrollWidth<=390"), nav)
 
@@ -262,10 +265,10 @@ async def main():
         # ---------- v0.3.2: rewards shown on the plan card ----------
         await clear_modals(page)
         await page.tap('#nav button[data-id=trips]'); await page.wait_for_selector('[data-bind=loot]')
-        lt = await page.inner_text('[data-bind=loot]'); lm = await page.inner_text('[data-bind=lootmods]')
+        lt = await words(page, '[data-bind=loot]'); lm = await page.inner_text('[data-bind=lootmods]')
         check('plan card shows the expected reward range', lt.startswith('Reward') and 'supplies' in lt and 'Strangelets' in lt, lt)
         check('plan card says what scales it and what a failure pays', 'If it goes wrong' in lm, lm)
-        chip = await page.inner_text('[data-act=dest][data-id=debris]')
+        chip = await words(page, '[data-act=dest][data-id=debris]')
         check('each unlocked destination chip shows its reward range', 'Strangelets' in chip and 'supplies' in chip, chip)
         await page.tap('[data-act=lead][data-id=pip]'); await page.wait_for_timeout(200)
         check('picking Pip (x1.15 loot) updates the numbers and lists the bonus', 'Pip' in await page.inner_text('[data-bind=lootmods]'))

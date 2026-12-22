@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.3';
+  var GAME_VERSION = '0.3.8.4';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -354,6 +354,7 @@
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
       oc: { sys: null, heat: 0, push: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
+      auto: { on: false, plan: null, reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
@@ -677,9 +678,51 @@
     pay(s, cost);
     s.crew[lead].status = 'away';
     s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, pay: scale });
+    s.auto.plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch
+    GEAR_IDS.forEach(function (id) { if (gear[id]) s.auto.plan.gear[id] = true; });
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
   }
+
+  // ---------- v0.3.8.4: Repeat last trip ----------
+  // Off by default. Relaunches the last plan while the game is open. It waits while the lead rests. It SWITCHES OFF on a low hull or a cost that would
+  // dip under the reserve; it only WAITS while the lead is out, the rail is busy or anyone is stranded. Trips pay the same base result.
+  var AUTO = { hull: 60, tired: 70, supplies: { mins: 2, min: 60 }, energy: { mins: 2, min: 200 }, exotic: 5, mult: { low: 0.5, safe: 1, high: 3 } };
+  function autoReserve(s) {
+    var m = AUTO.mult[s.auto.reserve] || 1;
+    return { supplies: Math.ceil(minutesOf(s, 'supplies', AUTO.supplies.mins, AUTO.supplies.min) * m),
+             energy: Math.ceil(minutesOf(s, 'energy', AUTO.energy.mins, AUTO.energy.min) * m),
+             exotic: Math.ceil(AUTO.exotic * m) };
+  }
+  function autoCheck(s) {      // {wait: code} = try again later, {stop: code} = switch off, {} = launch now
+    var p = s.auto.plan;
+    if (!p) return { wait: 'noplan' };
+    if (s.strand.length) return { wait: 'stranded' };
+    if (!crewHome(s, p.lead)) return { wait: 'out' };
+    if (activeCount(s) >= bayCap(s)) return { wait: 'rail' };
+    if (!s.bayBuilt || !destUnlocked(s, p.dest)) return { wait: 'locked' };
+    if (riskUnknown(s, p.dest)) return { wait: 'first' };        // the first Skirt trip is always sent by hand
+    if (s.breach || s.hull < AUTO.hull) return { stop: 'hull' };
+    var cost = addCost(launchCost(s, p.dest, p.lead), gearCost(p.gear, s)), keep = autoReserve(s);
+    for (var k in cost) if (cost[k] > 0 && s.res[k] - cost[k] < (keep[k] || 0)) return { stop: 'res:' + k };
+    if (s.crew[p.lead].fatigue > AUTO.tired) return { wait: 'tired' };    // rests, then carries on by itself
+    return {};
+  }
+  function autoTick(s, live) {
+    var a = s.auto;
+    if (!a.on || !live) return;                                  // never launches while the game is closed
+    var c = autoCheck(s);
+    if (c.stop) { a.on = false; a.why = c.stop; return; }
+    if (c.wait) return;
+    if (launch(s, a.plan.dest, a.plan.lead, a.plan.gear).ok) s.expeds[s.expeds.length - 1].auto = true;
+  }
+  function setAuto(s, on) {
+    if (on && !s.auto.plan) return no('Launch a trip once first.');
+    s.auto.on = !!on; s.auto.why = '';
+    if (on) { var c = autoCheck(s); if (c.stop) { s.auto.on = false; s.auto.why = c.stop; } }
+    return ok();
+  }
+  function setReserve(s, id) { if (AUTO.mult[id]) s.auto.reserve = id; return ok(); }
 
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
@@ -718,8 +761,9 @@
     if (!fail) {
       s.trips[e.dest]++;
       c.status = 'ready';
-      event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
-      diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
+      if (e.auto) s.auto.last = name + ': ' + summary + '.';      // repeat trips come home quietly: no pop-up, no diary line
+      else event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
+      if (!e.auto) diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
       if (e.dest === 'debris' && s.trips.debris === 1) {
         event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered. The Photon Ring Survey is now open: more Strangelets, and real data.');
       }
@@ -1448,6 +1492,15 @@
     });
   }
 
+  function migrateAuto(s) {      // v0.3.8.4: new field, no schema bump; junk is repaired, anything odd ends up off
+    var a = s.auto && typeof s.auto === 'object' && !Array.isArray(s.auto) ? s.auto : {}, p = a.plan, plan = null;
+    if (p && typeof p === 'object' && DESTS[p.dest] && CREW[p.lead]) {
+      plan = { dest: p.dest, lead: p.lead, gear: {} };
+      GEAR_IDS.forEach(function (id) { if (p.gear && p.gear[id] === true) plan.gear[id] = true; });
+    }
+    s.auto = { on: a.on === true && !!plan, plan: plan, reserve: AUTO.mult[a.reserve] ? a.reserve : 'safe', why: typeof a.why === 'string' ? a.why : '', last: typeof a.last === 'string' ? a.last : '' };
+  }
+
   // ---------- simulation ----------
   function step(s, h, rng, live) {
     s.clock += h;
@@ -1502,6 +1555,7 @@
         diary(s, 'i let ' + CREW[st.crew].name + ' go. i was not asked to. it was not generosity.');
       }
     }
+    autoTick(s, live !== false);
     xpTick(s);
     opTick(s);
     eventTick(s, h, rng, live !== false);
@@ -1569,6 +1623,7 @@
     migrateV3(s, o);
     migrateV4(s, o);
     migrateV5(s, o);
+    migrateAuto(s);
     sanitize(s);
     return s;
   }
@@ -1609,7 +1664,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
+    launch: launch, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,

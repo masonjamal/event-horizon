@@ -17,6 +17,9 @@ FIX = open(os.path.join(HERE, 'fixtures', 'save-v0.3.0.json'), encoding='utf8').
 SEED = "if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');var o=JSON.parse(" + json.dumps(FIX) + ");o.wall=Date.now()-5000;localStorage.setItem('eh_save_v1',JSON.stringify(o));}"
 FIT = "(()=>{const bad=[...document.querySelectorAll('.chip small,.chip b,.mats div,.offer .btn,.oc .pick,[data-act=gear]')].filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent);return {bad,sw:document.documentElement.scrollWidth,iw:innerWidth}})()"
 
+async def words(page, sel):      # v0.3.8.4: icons stand in for resource words; read them back through their labels
+    return await page.locator(sel).first.evaluate("e=>{const c=e.cloneNode(true);c.querySelectorAll('.ri').forEach(i=>i.replaceWith(i.getAttribute('aria-label')));e.parentNode.insertBefore(c,e);const t=c.innerText;c.remove();return t}")
+
 async def clear(page):
     for _ in range(8):
         if not await page.query_selector('.modal [data-act=ok]'): break
@@ -35,7 +38,7 @@ async def main():
             await page.goto(url); await page.wait_for_selector('#colL *, #panel *'); await page.wait_for_timeout(700); await clear(page)
             await page.evaluate("(()=>{const S=__EH.S;S.ev.pending=null;S.ev.need=1e9;S.bayBuilt=true;S.flags.signal=true;S.trips.debris=2;S.trips.ring=2;Object.assign(S.res,{energy:1e9,supplies:5e6,exotic:528,scrap:500,lens:300})})()")
             await page.wait_for_timeout(700); await clear(page)
-            check(tag + 'top chip says Strangelets', 'strangelets' in (await page.inner_text('#res')).lower())
+            check(tag + 'top chip says Strangelets', 'strangelets' in (await words(page, '#res')).lower())
             check(tag + 'no "exotic" anywhere on screen', 'exotic' not in (await page.inner_text('body')).lower())
             if not wide:
                 check(tag + 'six tabs still', await page.evaluate("document.querySelectorAll('#nav button').length") == 6)
@@ -65,7 +68,7 @@ async def main():
             check(tag + 'five gear and kit choices', await page.evaluate("document.querySelectorAll('[data-act=gear]').length") == 5)
             await page.click('[data-act=gear][data-id=probes]'); await page.wait_for_timeout(400)
             check(tag + 'probes raise the shown materials', 'Materials +' in await page.inner_text('[data-bind=lootmods]'))
-            check(tag + 'kit price shown', 'supplies' in await page.inner_text('[data-bind="kit:probes"]'))
+            check(tag + 'kit price shown', 'supplies' in await words(page, '[data-bind="kit:probes"]'))
             r = await page.evaluate(FIT); check(tag + 'trip card fits, nothing sideways', not r['bad'] and r['sw'] <= r['iw'] + 1, r)
             await page.screenshot(path=os.path.join(SHOTS, f'v038-{w}-trips.png'))
             await page.click('[data-act=launch]'); await page.wait_for_timeout(300)
