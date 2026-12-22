@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.2b';
+  var GAME_VERSION = '0.3.8.3';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -558,6 +558,17 @@
   function findStrand(s, id) { for (var i = 0; i < s.strand.length; i++) if (s.strand[i].id === id) return s.strand[i]; return null; }
   // v0.3.8.2: a radio log is cleared by tapping back a colour sequence (free), or auto-decoded for research.
   var DECODE = { pads: 4, mins: 0.5, min: 5 };
+  // v0.3.8.3: clean tune-ins in a row cut time off the running Open Problem: streak x step of its full length, capped per problem.
+  var STREAK = { step: 0.02, top: 5, cap: 0.25 };
+  function streakCut(s) {
+    var a = s.op.active, n = Math.min(s.op.streak || 0, STREAK.top);
+    if (!a || !n) return 0;
+    var done = a.cut || 0, full = a.end - a.start + done;
+    var cut = Math.min(full * STREAK.step * n, full * STREAK.cap - done, a.end - s.clock);
+    if (!(cut > 0)) return 0;
+    a.end -= cut; a.cut = done + cut;
+    return cut;
+  }
   function decodeCost(s) { return minutesOf(s, 'research', DECODE.mins, DECODE.min); }
   function decodeSeq(s, strandId, idx) {      // same log, same sequence, so a retry is the same tune; later logs are longer
     var len = idx < 2 ? 3 : idx < 5 ? 4 : 5, out = [], x = (strandId * 7919 + idx * 104729 + 12345) >>> 0;
@@ -571,9 +582,13 @@
     var st = findStrand(s, strandId);
     if (!st || !st.logs[idx]) return no('No such log.');
     if (st.logs[idx].decoded) return no('Already decoded.');
-    if (String(taps) !== String(decodeSeq(s, strandId, idx))) return no('Static. Try again.');
-    st.logs[idx].decoded = true;
-    return ok('Signal clear.');
+    var log = st.logs[idx];
+    if (String(taps) !== String(decodeSeq(s, strandId, idx))) { log.missed = true; s.op.streak = 0; return no('Static. Try again.'); }
+    log.decoded = true;
+    if (log.missed) return ok('Signal clear.');
+    s.op.streak = (s.op.streak || 0) + 1;
+    var cut = streakCut(s), mins = Math.round(cut / 60);
+    return ok('Signal clear. Streak ' + s.op.streak + (cut ? '. The Faculty gains ' + (mins >= 1 ? mins + ' min' : Math.round(cut) + 's') + '.' : '.'));
   }
 
   // ---------- actions ----------
@@ -1375,7 +1390,7 @@
     var f = Math.floor(Number(s.op.frontier)); s.op.frontier = isFinite(f) && f > 0 ? Math.min(f, 5000) : 0;
     var a = s.op.active;
     if (!a || typeof a !== 'object' || (a.id !== 'frontier' && (!OP[a.id] || solved[a.id])) || !isFinite(a.start) || !isFinite(a.end)) s.op.active = null;
-    else a.end = Math.min(a.end, a.start + (a.id === 'frontier' ? FRONTIER.dur : OP[a.id].dur));
+    else { a.end = Math.min(a.end, a.start + (a.id === 'frontier' ? FRONTIER.dur : OP[a.id].dur)); if (!(a.cut > 0 && isFinite(a.cut))) delete a.cut; }
     if (o && o.gv && (o.v || 0) < 3 && s.clock > 30 && !s.flags['whatsnew_0.3.0']) {
       s.flags['whatsnew_0.3.0'] = true;
       diary(s, 'the station has been updated to 0.3.0. there is a Deep tab now: rings to build around me, and problems for the Faculty. nothing you had was touched.', true);
@@ -1548,6 +1563,7 @@
     if (!Array.isArray(s.expeds)) s.expeds = [];
     if (!Array.isArray(s.strand)) s.strand = [];
     if (!Array.isArray(s.relics)) s.relics = [];
+    if (!(s.op.streak > 0 && isFinite(s.op.streak))) delete s.op.streak; else s.op.streak = Math.floor(s.op.streak);
     if (s.orbit < 0 || s.orbit >= ORBITS.length) s.orbit = 0;
     migrateV2(s, o);
     migrateV3(s, o);
@@ -1593,7 +1609,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, petCats: petCats,
+    launch: launch, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,

@@ -620,6 +620,7 @@
     if (!dg) return;
     document.querySelectorAll('[data-pad]').forEach(function (b) { b.classList.toggle('lit', +b.getAttribute('data-pad') === dg.lit); });
     document.querySelectorAll('.dgmsg').forEach(function (m) { m.textContent = dg.msg; });
+    document.querySelectorAll('.dgstreak').forEach(function (m) { m.textContent = 'Streak ' + (S.op.streak || 0) + ' \u00b7 clean tune-ins speed up the running Open Problem'; });
   }
   function dgShow(delay) {
     dgClear(); dg.phase = 'show'; dg.taps = []; dg.lit = -1; dgPaint();
@@ -641,7 +642,7 @@
     beep(p); dg.taps.push(p); dg.lit = p; dgPaint();
     var here = dg, n = dg.taps.length;
     dgLater(function () { if (dg === here && dg.taps.length === n) { dg.lit = -1; dgPaint(); } }, 220);
-    if (p !== seq[n - 1]) { dg.msg = 'Static. Watch again.'; dg.phase = 'show'; dgLater(function () { if (dg === here) dgShow(200); }, 700); dgPaint(); return; }
+    if (p !== seq[n - 1]) { E.decodePlay(S, dg.sid, dg.idx, dg.taps); save(true); dg.msg = 'Static. Watch again.'; dg.phase = 'show'; dgLater(function () { if (dg === here) dgShow(200); }, 700); dgPaint(); return; }
     if (n < seq.length) { dg.msg = 'Your turn: ' + n + ' of ' + seq.length; dgPaint(); return; }
     var r = E.decodePlay(S, dg.sid, dg.idx, dg.taps);
     dgClose(); buzz(); toast(r.msg); save(true); render();
@@ -652,7 +653,7 @@
     if (!st || !st.logs[dg.idx] || st.logs[dg.idx].decoded) dgClose();
   }
   function pDecode() {
-    return '<div class="dg"><div class="dgmsg small" role="status">' + esc(dg.msg) + '</div><div class="dgpads">' + DGPADS.map(function (q, i) {
+    return '<div class="dg"><div class="dgmsg small" role="status">' + esc(dg.msg) + '</div><div class="small muted dgstreak">Streak ' + (S.op.streak || 0) + ' \u00b7 clean tune-ins speed up the running Open Problem</div><div class="dgpads">' + DGPADS.map(function (q, i) {
       return '<button class="dgpad p' + i + (dg.lit === i ? ' lit' : '') + '" data-act="dgpad" data-pad="' + i + '" aria-label="' + q[0] + '">' + q[1] + '</button>';
     }).join('') + '</div><div class="chips"><button class="pick mini" data-act="dgreplay">Replay</button><button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">Sound ' + (soundOn() ? 'on' : 'off') + '</button><button class="pick mini" data-act="dgclose">Close</button></div></div>';
   }

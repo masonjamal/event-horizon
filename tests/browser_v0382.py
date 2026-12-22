@@ -29,7 +29,7 @@ async def main():
             box = await g.locator('.dg').bounding_box(); check(f'{w} fits', box['x'] >= 0 and box['x'] + box['width'] <= w)
             for x in seq:
                 await g.click(f'[data-pad="{x}"]'); await g.wait_for_timeout(120)
-            check(f'{w} decoded', await g.evaluate('__EH.S.strand[0].logs[0].decoded') and await g.locator('.dg').count() == 0)
+            check(f'{w} decoded', await g.evaluate('__EH.S.strand[0].logs[0].decoded') and await g.locator('.dg').count() == 0); check(f'{w} miss then clear keeps streak 0', await g.evaluate('__EH.S.op.streak') == 0)
             check(f'{w} sound off by default', await g.evaluate("localStorage.getItem('eh_sound_v1')") is None)
             await g.click('[data-act=dgopen]'); await g.click('[data-act=dgsound]'); await g.wait_for_timeout(300)
             check(f'{w} sound toggles', 'on' in await g.inner_text('[data-act=dgsound]'))
