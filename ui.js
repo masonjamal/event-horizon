@@ -187,19 +187,37 @@
     var g = E.GEAR_IDS.filter(function (id) { return p.gear[id]; }).map(function (id) { return E.GEAR[id].name; });
     return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '');
   }
-  function stopText(why, p) {
+  function stopText(why) {
     if (why === 'hull') return 'the hull is low.';
     if (why.indexOf('res:') === 0) { var k = why.slice(4); return 'it would dip under your reserve of ' + amt(fmt(E.autoReserve(S)[k]), k) + '.'; }
     return why;
   }
   var WAIT = { stranded: 'Paused until everyone is home.', out: 'Waiting for the crew to get back.', rail: 'Waiting for a free rail.', locked: 'Waiting.', first: 'Send the first Skirt trip yourself.', noplan: '' };
+  var SHORT = { out: 'Out now.', rail: 'Waiting for a free rail.', tired: 'Resting, then off again.', first: 'Send the first Skirt trip yourself.' };
   function autoText() {
-    var a = S.auto, p = a.plan;
-    if (!p) return 'Launch a trip once, then it can repeat.';
-    var t = planText(p) + '. ';
-    if (a.on) { var c = E.autoCheck(S); t += c.wait === 'tired' ? 'Letting ' + E.CREW[p.lead].name + ' rest, then off again.' : c.wait ? WAIT[c.wait] : 'Launching.'; }
-    else t += a.why ? 'Stopped: ' + stopText(a.why, p) : 'Base pay, only while the game is open.';
-    return t + (a.last ? ' Last repeat, ' + a.last : '');
+    var a = S.auto;
+    if (!E.hasPlan(S)) return 'Launch a trip once, then it can repeat.';
+    var tail = a.last ? ' Last repeat, ' + a.last : '';
+    var idle = a.why ? 'Stopped: ' + stopText(a.why) : 'Base pay, only while the game is open.';
+    if (E.bayCap(S) < 2) {
+      var p = a.plans[0], t = planText(p) + '. ';
+      if (a.on) { var c = E.autoCheck(S, 0); t += c.wait === 'tired' ? 'Letting ' + E.CREW[p.lead].name + ' rest, then off again.' : c.wait ? WAIT[c.wait] : 'Launching.'; }
+      else t += idle;
+      return t + tail;
+    }
+    var lines = [], paused = a.on && S.strand.length > 0;
+    for (var i = 0; i < E.bayCap(S); i++) {
+      var q = a.plans[i], line = 'Rail ' + (i + 1) + ': ';
+      if (!q) line += 'send a trip to save one.';
+      else {
+        line += planText(q) + '.';
+        if (a.on && !paused) { var k = E.autoCheck(S, i); line += ' ' + (k.wait ? SHORT[k.wait] || WAIT[k.wait] : 'Launching.'); }
+      }
+      lines.push(line);
+    }
+    var foot = (paused ? WAIT.stranded : a.on ? '' : idle) + tail;
+    if (foot.trim()) lines.push(foot.trim());
+    return lines.join('\n');
   }
   function bindText(key) {
     var p = key.split(':'), r = E.rates(S), i;
@@ -777,7 +795,7 @@
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
     h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
-      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (S.auto.plan ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
+      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
     h += '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
     return h;
   }
@@ -852,7 +870,7 @@
   }
 
   function sigNow() {
-    return [S.auto.on, S.auto.why, S.auto.reserve, S.auto.plan ? planText(S.auto.plan) : '', tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),

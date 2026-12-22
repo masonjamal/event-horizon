@@ -38,7 +38,7 @@ async def main():
             check(t + 'relaunched with no pop-up', await g.evaluate("__EH.S.expeds.length===1 && __EH.S.expeds[0].auto===true") and await g.locator('.veil').count() == 0)
             await g.locator('.autorow').evaluate("e=>e.scrollIntoView({block:'center'})"); await g.wait_for_timeout(300)
             await g.screenshot(path=f'{SHOTS}/v0384-{w}-toggle.png')
-            await g.evaluate("(()=>{const S=__EH.S;S.crew[S.auto.plan.lead].fatigue=95;S.expeds[0].end=S.clock})()"); await g.wait_for_timeout(900); await clear()
+            await g.evaluate("(()=>{const S=__EH.S;S.crew[S.auto.plans[0].lead].fatigue=95;S.expeds[0].end=S.clock})()"); await g.wait_for_timeout(900); await clear()
             check(t + 'waits for a tired lead, stays on', await g.inner_text('[data-act=auto]') == 'On' and 'rest, then off again' in await g.inner_text('[data-bind=autost]'))
             await g.evaluate("(()=>{const S=__EH.S;S.hull=40})()"); await g.wait_for_timeout(900); await clear()
             check(t + 'low hull stops it and says why', await g.inner_text('[data-act=auto]') == 'Off' and 'hull is low' in await g.inner_text('[data-bind=autost]'))

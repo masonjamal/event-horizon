@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.8.4)
+## What's in it (v0.3.8.4b)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -61,6 +61,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 - **0.3.4** the Cloud sync address field is prefilled with the project Worker, so a new device only needs the link code (or just Create). Backup of the previous version: branch `backup-v0.3.3`.
 - **0.3.8** the Workshop: Debris trips bring Scrap, Photon Ring trips bring Lens glass; three endless softcapped lines (Scoop Array, Lens Works, Strange Core) cost a material plus supplies, and each level lets you pick 1 of 3 rolled parts (some with a catch, tags give set bonuses). Run kits (Rations, Probe swarm, Star charts) bought with supplies. Overclock: burn supplies for a 10 min boost, heat meter, optional push past the limit that can breach the hull. Exotic is now shown as **Strangelets** (internal key still `exotic`). Save schema v5 (`res.scrap`, `res.lens`, `ws`, `oc`). Backup of the previous version: branch `backup-v0.3.7.1`.
 - **0.3.8.4** resource icons on the top chips and cost lines, a Repeat last trip toggle (off by default; waits while the lead rests, stops on a low hull or reserve) and a tune-in streak readout. Backup: branch `backup-v0.3.8.3`.
+  - **0.3.8.4b** hotfix: Repeat last trip saves one plan per launch rail, so double trips both repeat (rail 1 first). Older saves keep their plan as rail 1. Backup: branch `backup-v0.3.8.4`.
 - **0.3.8.3** tune-in streaks: clean tune-ins in a row cut time off the running Open Problem (2% of its length per streak step, up to 10% a log and 25% a problem). A miss resets the streak. Backup: branch `backup-v0.3.8.2b`.
 - **0.3.8.2b** the lost trader pays supplies that grow with your output (old amounts are the floor). Backup: branch `backup-v0.3.8.2`.
 - **0.3.8.2** radio logs: **Tune in** and tap back a 3 to 5 colour sequence (free, retry any time), or auto-decode for half a minute of research. Optional sound, off by default. Backup: branch `backup-v0.3.8.1b`.

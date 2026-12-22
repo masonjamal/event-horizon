@@ -8,10 +8,10 @@ function fresh() {
 }
 const run = (s, sec) => E.advance(s, sec, rng);
 let s = fresh();
-ck('off by default, no plan', s.auto.on === false && s.auto.plan === null);
+ck('off by default, no plan', s.auto.on === false && s.auto.plans.length === 0);
 ck('cannot turn on before any trip', !E.setAuto(s, true).ok && !s.auto.on);
 E.launch(s, 'debris', 'pip', { rations: true });
-ck('launch records the plan', s.auto.plan.dest === 'debris' && s.auto.plan.lead === 'pip' && s.auto.plan.gear.rations === true);
+ck('launch records the plan', s.auto.plans[0].dest === 'debris' && s.auto.plans[0].lead === 'pip' && s.auto.plans[0].gear.rations === true);
 run(s, 40); ck('off: nothing relaunches', s.expeds.length === 0);
 s.queue = []; s.crew.pip.fatigue = 0; const d0 = s.diary.length;
 E.setAuto(s, true); run(s, 1); ck('on: relaunches the same plan', s.expeds.length === 1 && s.expeds[0].auto && s.expeds[0].rations && s.expeds[0].lead === 'pip');
@@ -36,12 +36,12 @@ s = fresh(); E.launch(s, 'debris', 'pip', {}); run(s, 30); E.setAuto(s, true);
 s.strand.push({ id: 9, crew: 'vik', since: s.clock, dest: 'skirt', logs: [], nextRadio: 1e12, rescue: null, radioN: 0 }); s.crew.vik.status = 'stranded';
 run(s, 10); ck('pauses while anyone is stranded, stays on', s.auto.on && s.expeds.length === 0);
 s.strand = []; s.crew.vik.status = 'ready'; run(s, 1); ck('resumes after', s.expeds.length === 1);
-s = fresh(); s.auto.plan = { dest: 'skirt', lead: 'pip', gear: {} }; s.trips.debris = 1; s.trips.ring = 1; E.setAuto(s, true); run(s, 10);
+s = fresh(); s.auto.plans[0] = { dest: 'skirt', lead: 'pip', gear: {} }; s.trips.debris = 1; s.trips.ring = 1; E.setAuto(s, true); run(s, 10);
 ck('never auto-launches the first Skirt trip', s.expeds.length === 0 && s.auto.on);
 s = fresh(); E.launch(s, 'debris', 'pip', {}); run(s, 30); E.setAuto(s, true);
 s.wall = 1000; E.catchUp(s, 1000 + 3600e3, rng); ck('nothing launches while the game is closed', s.expeds.length === 0 && s.auto.on);
-const rt = E.deserialize(E.serialize(s)); ck('survives save/load', rt.auto.on && rt.auto.plan.lead === 'pip' && rt.v === 5);
+const rt = E.deserialize(E.serialize(s)); ck('survives save/load', rt.auto.on && rt.auto.plans[0].lead === 'pip' && rt.v === 5);
 const junk = JSON.parse(E.serialize(s)); junk.auto = { on: true, plan: { dest: 'nowhere', lead: 'pip' }, reserve: 'zzz' };
-const j = E.migrate(junk); ck('junk ends up off', !j.auto.on && j.auto.plan === null && j.auto.reserve === 'safe');
+const j = E.migrate(junk); ck('junk ends up off', !j.auto.on && !j.auto.plans.some(Boolean) && j.auto.reserve === 'safe');
 const old = JSON.parse(E.serialize(s)); delete old.auto; ck('older save loads with it off', E.migrate(old).auto.on === false);
 console.log('FAILS', fails); process.exit(fails ? 1 : 0);

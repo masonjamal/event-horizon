@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.4';
+  var GAME_VERSION = '0.3.8.4b';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -354,7 +354,7 @@
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
       oc: { sys: null, heat: 0, push: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
-      auto: { on: false, plan: null, reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip
+      auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
@@ -664,8 +664,17 @@
     return ok('Launch Bay built.');
   }
   function activeCount(s) { return s.expeds.length; }
+  function railBusy(s, i) { return s.expeds.some(function (e) { return e.rail === i; }); }
+  // A hand launch takes the free rail that already repeats this lead, else a free rail with no plan, else the first free one.
+  function pickRail(s, lead) {
+    var free = [], i;
+    for (i = 0; i < bayCap(s); i++) if (!railBusy(s, i)) free.push(i);
+    var same = free.filter(function (r) { var p = s.auto.plans[r]; return p && p.lead === lead; })[0];
+    var empty = free.filter(function (r) { return !s.auto.plans[r]; })[0];
+    return same !== undefined ? same : empty !== undefined ? empty : free[0];
+  }
 
-  function launch(s, dest, lead, gear) {
+  function launch(s, dest, lead, gear, rail) {      // rail is only passed by a repeat trip
     gear = gear || {};
     var d = DESTS[dest];
     if (!d || !s.bayBuilt) return no('No launch bay.');
@@ -675,18 +684,24 @@
     var cost = addCost(launchCost(s, dest, lead), gearCost(gear, s));
     if (!canPay(s, cost)) return no('Not enough resources.');
     var scale = payScale(s, dest);      // locked in at launch, so the card shows what you get
+    if (rail === undefined) rail = pickRail(s, lead);
     pay(s, cost);
     s.crew[lead].status = 'away';
-    s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, pay: scale });
-    s.auto.plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch
-    GEAR_IDS.forEach(function (id) { if (gear[id]) s.auto.plan.gear[id] = true; });
+    s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, pay: scale });
+    var plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch on this rail
+    GEAR_IDS.forEach(function (id) { if (gear[id]) plan.gear[id] = true; });
+    var plans = s.auto.plans;
+    while (plans.length <= rail) plans.push(null);
+    plans.forEach(function (p, i) { if (p && p.lead === lead) plans[i] = null; });      // one lead repeats on one rail only
+    plans[rail] = plan;
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
   }
 
   // ---------- v0.3.8.4: Repeat last trip ----------
-  // Off by default. Relaunches the last plan while the game is open. It waits while the lead rests. It SWITCHES OFF on a low hull or a cost that would
-  // dip under the reserve; it only WAITS while the lead is out, the rail is busy or anyone is stranded. Trips pay the same base result.
+  // Off by default. Each launch rail relaunches its own last plan while the game is open, rail 1 first. A rail waits while its lead rests. The whole
+  // toggle SWITCHES OFF on a low hull or a cost that would dip under the reserve; it only WAITS while the lead is out, the rail is busy or anyone
+  // is stranded. Trips pay the same base result.
   var AUTO = { hull: 60, tired: 70, supplies: { mins: 2, min: 60 }, energy: { mins: 2, min: 200 }, exotic: 5, mult: { low: 0.5, safe: 1, high: 3 } };
   function autoReserve(s) {
     var m = AUTO.mult[s.auto.reserve] || 1;
@@ -694,12 +709,12 @@
              energy: Math.ceil(minutesOf(s, 'energy', AUTO.energy.mins, AUTO.energy.min) * m),
              exotic: Math.ceil(AUTO.exotic * m) };
   }
-  function autoCheck(s) {      // {wait: code} = try again later, {stop: code} = switch off, {} = launch now
-    var p = s.auto.plan;
+  function autoCheck(s, rail) {      // {wait: code} = try again later, {stop: code} = switch off, {} = launch now
+    var p = s.auto.plans[rail || 0];
     if (!p) return { wait: 'noplan' };
     if (s.strand.length) return { wait: 'stranded' };
     if (!crewHome(s, p.lead)) return { wait: 'out' };
-    if (activeCount(s) >= bayCap(s)) return { wait: 'rail' };
+    if (activeCount(s) >= bayCap(s) || railBusy(s, rail || 0)) return { wait: 'rail' };
     if (!s.bayBuilt || !destUnlocked(s, p.dest)) return { wait: 'locked' };
     if (riskUnknown(s, p.dest)) return { wait: 'first' };        // the first Skirt trip is always sent by hand
     if (s.breach || s.hull < AUTO.hull) return { stop: 'hull' };
@@ -711,15 +726,26 @@
   function autoTick(s, live) {
     var a = s.auto;
     if (!a.on || !live) return;                                  // never launches while the game is closed
-    var c = autoCheck(s);
-    if (c.stop) { a.on = false; a.why = c.stop; return; }
-    if (c.wait) return;
-    if (launch(s, a.plan.dest, a.plan.lead, a.plan.gear).ok) s.expeds[s.expeds.length - 1].auto = true;
+    for (var i = 0; i < bayCap(s); i++) {                        // in rail order, so rail 1 gets first call on resources
+      var p = a.plans[i];
+      if (!p) continue;
+      var c = autoCheck(s, i);
+      if (c.stop) { a.on = false; a.why = c.stop; return; }
+      if (c.wait) continue;
+      if (launch(s, p.dest, p.lead, p.gear, i).ok) s.expeds[s.expeds.length - 1].auto = true;
+    }
   }
+  function hasPlan(s) { return s.auto.plans.some(Boolean); }
   function setAuto(s, on) {
-    if (on && !s.auto.plan) return no('Launch a trip once first.');
+    if (on && !hasPlan(s)) return no('Launch a trip once first.');
     s.auto.on = !!on; s.auto.why = '';
-    if (on) { var c = autoCheck(s); if (c.stop) { s.auto.on = false; s.auto.why = c.stop; } }
+    for (var i = 0; on && i < bayCap(s); i++) {      // refuse at once only if the first rail ready to act would have to stop
+      if (!s.auto.plans[i]) continue;
+      var c = autoCheck(s, i);
+      if (c.wait) continue;
+      if (c.stop) { s.auto.on = false; s.auto.why = c.stop; }
+      break;
+    }
     return ok();
   }
   function setReserve(s, id) { if (AUTO.mult[id]) s.auto.reserve = id; return ok(); }
@@ -1493,12 +1519,25 @@
   }
 
   function migrateAuto(s) {      // v0.3.8.4: new field, no schema bump; junk is repaired, anything odd ends up off
-    var a = s.auto && typeof s.auto === 'object' && !Array.isArray(s.auto) ? s.auto : {}, p = a.plan, plan = null;
-    if (p && typeof p === 'object' && DESTS[p.dest] && CREW[p.lead]) {
-      plan = { dest: p.dest, lead: p.lead, gear: {} };
+    var a = s.auto && typeof s.auto === 'object' && !Array.isArray(s.auto) ? s.auto : {};
+    function clean(p) {
+      if (!p || typeof p !== 'object' || !DESTS[p.dest] || !CREW[p.lead]) return null;
+      var plan = { dest: p.dest, lead: p.lead, gear: {} };
       GEAR_IDS.forEach(function (id) { if (p.gear && p.gear[id] === true) plan.gear[id] = true; });
+      return plan;
     }
-    s.auto = { on: a.on === true && !!plan, plan: plan, reserve: AUTO.mult[a.reserve] ? a.reserve : 'safe', why: typeof a.why === 'string' ? a.why : '', last: typeof a.last === 'string' ? a.last : '' };
+    var cap = bayCap(s), seen = {};
+    var plans = (Array.isArray(a.plans) && a.plans.length ? a.plans : [a.plan]).slice(0, cap).map(function (p) {      // a.plan = v0.3.8.4, kept as rail 1
+      var q = clean(p);
+      if (!q || seen[q.lead]) return null;
+      seen[q.lead] = true; return q;
+    });
+    s.auto = { on: a.on === true && plans.some(Boolean), plans: plans, reserve: AUTO.mult[a.reserve] ? a.reserve : 'safe', why: typeof a.why === 'string' ? a.why : '', last: typeof a.last === 'string' ? a.last : '' };
+    // trips already out from an older save get a rail; the one matching a saved plan takes that plan's rail
+    var used = {}, loose = [];
+    s.expeds.forEach(function (e) { if (e.rail >= 0 && e.rail < cap && e.rail % 1 === 0 && !used[e.rail]) used[e.rail] = true; else { delete e.rail; loose.push(e); } });
+    loose.forEach(function (e) { plans.forEach(function (p, i) { if (e.rail === undefined && p && p.lead === e.lead && !used[i]) { e.rail = i; used[i] = true; } }); });
+    loose.forEach(function (e) { for (var i = 0; e.rail === undefined; i++) if (!used[i]) { e.rail = i; used[i] = true; } });
   }
 
   // ---------- simulation ----------
@@ -1664,7 +1703,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
+    launch: launch, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,
