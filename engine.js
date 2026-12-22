@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.1b';
+  var GAME_VERSION = '0.3.8.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -556,7 +556,25 @@
     return ok('Hull patched to ' + Math.round(s.hull) + '%.');
   }
   function findStrand(s, id) { for (var i = 0; i < s.strand.length; i++) if (s.strand[i].id === id) return s.strand[i]; return null; }
-  function decodeCost(s) { return 5; }
+  // v0.3.8.2: a radio log is cleared by tapping back a colour sequence (free), or auto-decoded for research.
+  var DECODE = { pads: 4, mins: 0.5, min: 5 };
+  function decodeCost(s) { return minutesOf(s, 'research', DECODE.mins, DECODE.min); }
+  function decodeSeq(s, strandId, idx) {      // same log, same sequence, so a retry is the same tune; later logs are longer
+    var len = idx < 2 ? 3 : idx < 5 ? 4 : 5, out = [], x = (strandId * 7919 + idx * 104729 + 12345) >>> 0;
+    while (out.length < len) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      out.push((x >>> 16) % DECODE.pads);
+    }
+    return out;
+  }
+  function decodePlay(s, strandId, idx, taps) {
+    var st = findStrand(s, strandId);
+    if (!st || !st.logs[idx]) return no('No such log.');
+    if (st.logs[idx].decoded) return no('Already decoded.');
+    if (String(taps) !== String(decodeSeq(s, strandId, idx))) return no('Static. Try again.');
+    st.logs[idx].decoded = true;
+    return ok('Signal clear.');
+  }
 
   // ---------- actions ----------
   function ok(msg) { return { ok: true, msg: msg || '' }; }
@@ -1575,7 +1593,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, startRescue: startRescue, decode: decode, petCats: petCats,
+    launch: launch, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,

@@ -1,0 +1,16 @@
+const E = require('../engine.js');
+let fails = 0; const ck = (n, v) => { console.log((v ? 'PASS ' : 'FAIL ') + n); if (!v) fails++; };
+const s = E.newState(); s.clock = 3000; s.res.research = 100;
+s.strand.push({ id: 9, crew: 'pip', since: 3000, dest: 'skirt', logs: [0,1,2,3,4,5].map(() => ({ text: 't', garbled: 'g', decoded: false, at: 0 })), nextRadio: 1e9, rescue: null, radioN: 6 });
+s.crew.pip.status = 'stranded';
+ck('lengths 3,3,4,4,4,5', String([0,1,2,3,4,5].map(i => E.decodeSeq(s, 9, i).length)) === '3,3,4,4,4,5');
+ck('same log, same sequence', String(E.decodeSeq(s, 9, 2)) === String(E.decodeSeq(s, 9, 2)));
+ck('pads in range', [0,1,2,3,4,5].every(i => E.decodeSeq(s, 9, i).every(p => p >= 0 && p < 4)));
+const before = E.rescueRisk(s, 9, 'vik', 'dive');
+ck('wrong taps: not decoded, nothing paid', !E.decodePlay(s, 9, 0, [9,9,9]).ok && !s.strand[0].logs[0].decoded && s.res.research === 100);
+ck('right taps: decoded for free', E.decodePlay(s, 9, 0, E.decodeSeq(s, 9, 0)).ok && s.strand[0].logs[0].decoded && s.res.research === 100);
+ck('lowers rescue risk', E.rescueRisk(s, 9, 'vik', 'dive') < before);
+ck('cannot redo', !E.decodePlay(s, 9, 0, E.decodeSeq(s, 9, 0)).ok);
+ck('auto floor 5', E.decodeCost(E.newState()) === 5);
+s.bld.lab = 60; ck('auto grows with income', E.decodeCost(s) > 50);
+process.exit(fails ? 1 : 0);

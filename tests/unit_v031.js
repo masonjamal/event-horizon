@@ -11,7 +11,7 @@ const raw = fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.3.0.json')
 const old = JSON.parse(raw);
 ck('fixture really is a v0.3.0 save', old.v === 3 && old.gv === '0.3.0' && !old.set && !('pin' in old) && old.obs.rings === 5 && old.op.active && old.op.solved.nohair);
 const m = E.deserialize(raw);
-ck('v0.3.0 save loads as schema v5, game 0.3.8.1', !!m && m.v === 5 && m.gv === E.GAME_VERSION && E.VERSION === 5 && E.GAME_VERSION === '0.3.8.1b');
+ck('v0.3.0 save loads as schema v5, game 0.3.8.1', !!m && m.v === 5 && m.gv === E.GAME_VERSION && E.VERSION === 5 && E.GAME_VERSION === '0.3.8.2');
 const had = (n, o) => Object.keys(o).every(k => same(n[k], o[k]));   // v5 adds scrap and lens glass next to the old keys
 ck('resources, totals, buildings, orbit, hull kept', had(m.res, old.res) && had(m.total, old.total) && m.res.scrap === 0 && m.total.lens === 0 && same(m.bld, old.bld) && m.orbit === old.orbit && m.hull === old.hull);
 ck('rings, tune levels, solved problems and the running problem kept', m.obs.rings === 5 && same(m.obs.lv, old.obs.lv) && same(m.op, old.op) && same(m.crew, old.crew) && same(m.cats, old.cats) && same(m.ev, old.ev));

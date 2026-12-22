@@ -64,6 +64,11 @@ h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: v
 .log { font-size: 14px; padding: 8px 10px; border-left: 2px solid var(--line); margin-top: 8px; background: #0e0c17; border-radius: 0 8px 8px 0; }
 .log.garb { color: #b27d7d; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em; }
 .log .btn { margin-top: 6px; }
+.dg { margin-top: 8px; font-family: inherit; color: var(--text); letter-spacing: 0; }
+.dgpads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; max-width: 340px; }
+.dgpad { appearance: none; min-height: 64px; border-radius: 12px; border: 2px solid var(--c); background: transparent; color: var(--c); font-size: 22px; cursor: pointer; touch-action: manipulation; }
+.dgpad.lit { background: var(--c); color: #0b0910; box-shadow: 0 0 16px var(--c); }
+.dgpad.p0 { --c: #ff6b6b; } .dgpad.p1 { --c: #ffc857; } .dgpad.p2 { --c: #5fd68a; } .dgpad.p3 { --c: #6bb6ff; }
 .entry { padding: 10px 2px; border-bottom: 1px solid #1c1830; }
 .entry small { color: var(--muted); display: block; font-size: 12px; margin-bottom: 2px; }
 .entry p { margin: 0; font-style: italic; color: #d9d4ee; }

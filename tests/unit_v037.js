@@ -23,5 +23,5 @@ ck('per-module rate works with none owned', EH.moduleRate(EH.newState(), 'lab') 
 // no save change
 const sv = JSON.parse(JSON.stringify(EH.newState()));
 ck('save milestones add no save field (v5, no milestone field)', sv.v === 5 && !('ms' in sv) && !('milestones' in sv), Object.keys(sv));
-ck('GAME_VERSION 0.3.8.1', EH.GAME_VERSION === '0.3.8.1b');
+ck('GAME_VERSION 0.3.8.1', EH.GAME_VERSION === '0.3.8.2');
 process.exit(bad ? 1 : 0);

@@ -597,7 +597,68 @@
       '<div class="right small muted" data-bind="fat:' + id + '"></div></div><div class="bar"><i data-bar="fat:' + id + '"></i></div></div>';
   }
 
+  // ---------- v0.3.8.2: tune in to a radio log (watch the colours, tap them back). Sound is optional and off by default. ----------
+  var DGKEY = 'eh_sound_v1';         // this device only, never in the save
+  var DGPADS = [['Red', '\u25b2', 262], ['Gold', '\u25cf', 330], ['Green', '\u25a0', 392], ['Blue', '\u25c6', 523]];
+  var dg = null, dgT = [], actx = null;
+  function soundOn() { try { return localStorage.getItem(DGKEY) === '1'; } catch (e) { return false; } }
+  function beep(i) {
+    if (!soundOn()) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!actx) actx = new AC();
+      if (actx.state === 'suspended') actx.resume();
+      var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+      o.type = 'sine'; o.frequency.value = DGPADS[i][2];
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + 0.3);
+    } catch (e) {}
+  }
+  function dgClear() { dgT.forEach(clearTimeout); dgT = []; }
+  function dgLater(f, ms) { dgT.push(setTimeout(f, ms)); }
+  function dgPaint() {
+    if (!dg) return;
+    document.querySelectorAll('[data-pad]').forEach(function (b) { b.classList.toggle('lit', +b.getAttribute('data-pad') === dg.lit); });
+    document.querySelectorAll('.dgmsg').forEach(function (m) { m.textContent = dg.msg; });
+  }
+  function dgShow(delay) {
+    dgClear(); dg.phase = 'show'; dg.taps = []; dg.lit = -1; dgPaint();
+    var seq = E.decodeSeq(S, dg.sid, dg.idx);
+    dgLater(function () {
+      dg.msg = 'Watch\u2026'; dgPaint();
+      seq.forEach(function (p, n) {
+        dgLater(function () { dg.lit = p; beep(p); dgPaint(); }, n * 650);
+        dgLater(function () { dg.lit = -1; dgPaint(); }, n * 650 + 430);
+      });
+      dgLater(function () { dg.phase = 'input'; dg.msg = 'Your turn: 0 of ' + seq.length; dgPaint(); }, seq.length * 650);
+    }, delay);
+  }
+  function dgOpen(sid, idx) { dgClear(); dg = { sid: sid, idx: idx, phase: 'show', taps: [], lit: -1, msg: 'Tuning\u2026' }; dgShow(500); }
+  function dgClose() { dgClear(); dg = null; }
+  function dgTap(p) {
+    if (!dg || dg.phase !== 'input') return;
+    var seq = E.decodeSeq(S, dg.sid, dg.idx);
+    beep(p); dg.taps.push(p); dg.lit = p; dgPaint();
+    var here = dg, n = dg.taps.length;
+    dgLater(function () { if (dg === here && dg.taps.length === n) { dg.lit = -1; dgPaint(); } }, 220);
+    if (p !== seq[n - 1]) { dg.msg = 'Static. Watch again.'; dg.phase = 'show'; dgLater(function () { if (dg === here) dgShow(200); }, 700); dgPaint(); return; }
+    if (n < seq.length) { dg.msg = 'Your turn: ' + n + ' of ' + seq.length; dgPaint(); return; }
+    var r = E.decodePlay(S, dg.sid, dg.idx, dg.taps);
+    dgClose(); buzz(); toast(r.msg); save(true); render();
+  }
+  function dgCheck() {      // the log can vanish under the game (rescue, drift home, another save)
+    if (!dg) return;
+    var st = E.findStrand(S, dg.sid);
+    if (!st || !st.logs[dg.idx] || st.logs[dg.idx].decoded) dgClose();
+  }
+  function pDecode() {
+    return '<div class="dg"><div class="dgmsg small" role="status">' + esc(dg.msg) + '</div><div class="dgpads">' + DGPADS.map(function (q, i) {
+      return '<button class="dgpad p' + i + (dg.lit === i ? ' lit' : '') + '" data-act="dgpad" data-pad="' + i + '" aria-label="' + q[0] + '">' + q[1] + '</button>';
+    }).join('') + '</div><div class="chips"><button class="pick mini" data-act="dgreplay">Replay</button><button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">Sound ' + (soundOn() ? 'on' : 'off') + '</button><button class="pick mini" data-act="dgclose">Close</button></div></div>';
+  }
+
   function pTrips() {
+    dgCheck();
     var h = '';
     if (!S.flags.signal) return '<div class="card muted">Nothing out there yet. Keep researching.</div>';
     if (!S.bayBuilt) {
@@ -611,7 +672,7 @@
         '<div class="small muted" style="margin-top:6px" data-bind="strt:' + st.id + '"></div>';
       st.logs.forEach(function (l, i) {
         h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + esc(l.decoded ? l.text : l.garbled);
-        if (!l.decoded) h += '<br><button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Decode \u00b7 ' + E.decodeCost(S) + ' research</button>';
+        if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costStr({ research: E.decodeCost(S) }) + '</button>';
         h += '</div>';
       });
       if (st.rescue) {
@@ -733,7 +794,7 @@
 
   function sigNow() {
     return [tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
-      S.expeds.map(function (e) { return e.id; }).join(),
+      S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''),
@@ -795,7 +856,7 @@
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
     switch (a) {
-      case 'tab': tab = id; window.scrollTo(0, 0); exportText = ''; syShow = false; break;
+      case 'tab': dgClose(); tab = id; window.scrollTo(0, 0); exportText = ''; syShow = false; break;
       case 'scoop': E.scoop(S); refresh(); return;
       case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
@@ -837,6 +898,11 @@
         var nx = nextUp();
         if (nx) r = nx.kind === 'ring' ? E.buildRing(S) : nx.kind === 'micro' ? E.buyMicro(S, nx.id) : E.startProblem(S, nx.id);
         nextCache = null; break;
+      case 'dgopen': dgOpen(+id, +el.getAttribute('data-i')); break;
+      case 'dgpad': dgTap(+el.getAttribute('data-pad')); return;
+      case 'dgreplay': if (dg) dgShow(200); return;
+      case 'dgsound': try { localStorage.setItem(DGKEY, soundOn() ? '0' : '1'); } catch (e) {} beep(1); break;
+      case 'dgclose': dgClose(); break;
       case 'evopen': evOpen = true; evArm = Date.now() + 900; break;
       case 'evclose': evOpen = false; break;
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
