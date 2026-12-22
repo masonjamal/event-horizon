@@ -140,7 +140,8 @@
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
       case 'launch': return !!sel.lead && E.crewHome(S, sel.lead) && E.destUnlocked(S, sel.dest) && S.expeds.length < E.bayCap(S) &&
         E.canPay(S, E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S)));
-      case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.RESCUE[p[2]].cost);
+      case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.rescueCost(S, p[2]));
+      case 'hullkit': return E.hullKitCan(S).ok;
       case 'dec': return S.res.research >= E.decodeCost(S);
       case 'xp': return E.xpCanStart(S, p[1]).ok;
       case 'ring': return E.canPay(S, E.ringCost(S.obs.rings));
@@ -179,6 +180,11 @@
           (!S.oc.push ? ' \u00b7 stops in ' + fmtTime((100 - S.oc.heat) / 100 * E.OC.secs) : ' \u00b7 push armed');
         return S.oc.heat > 0 ? 'Cooling: heat ' + Math.ceil(S.oc.heat) + ' \u00b7 ready in ' + fmtTime(S.oc.heat / E.OC.cool) : 'Cold and ready. ' + costStr(E.ocCost(S)) + ' per run, 10 minutes.';
       case 'kit': return costStr(E.kitCost(S, p[1]));
+      case 'chip': return lootText(E.tripLoot(S, p[1], sel.lead, gearSel()));
+      case 'rcost': return costStr(E.rescueCost(S, p[1]));
+      case 'haul': return 'Brings back ' + costStr(E.rescueHaul(S, p[1]));
+      case 'wscost': return 'Level up \u00b7 ' + costStr(E.wsCost(S, p[1]));
+      case 'hullkit': return 'Hull repair kit \u00b7 ' + costStr(E.hullKitCost(S));
       case 'rate': return r[p[1]] > 0 ? '+' + fmtRate(r[p[1]]) + '/s' : '\u00a0';
       case 'brate': var b = E.BUILDINGS[p[1]]; return b.res + ' +' + fmtRate(E.moduleRate(S, p[1])) + '/s each';
       case 'ms': var mn = S.bld[p[1]], mm = E.milestoneMult(mn); return (mm > 1 ? 'Milestone bonus \u00d7' + mm : 'No milestone bonus yet') + ' \u00b7 next at ' + E.milestoneNext(mn) + ' owned: \u00d7' + (mm * 2) + ' (' + (E.milestoneNext(mn) - mn) + ' to go)';
@@ -384,7 +390,7 @@
       var w = E.WS[id], lv = S.ws.lv[id] || 0;
       if (!E.wsLineOpen(S, id)) { h += '<div class="card dimcard muted small">\u25cb ' + w.name + ' \u2014 opens after a ' + (id === 'lens' ? 'Debris Field' : 'Photon Ring') + ' trip</div>'; return; }
       h += '<div class="card"><div class="row"><div><b>' + w.name + '</b> <span class="muted small">level ' + lv + '</span><div class="muted small">' + LINE_FX[id] + ' +' + Math.round(E.wsBonus(S, id) * 100) + '% now' + (lv >= 20 ? ' (softcapped)' : '') + '</div></div></div>' +
-        '<button class="btn" data-act="wsbuy" data-id="' + id + '" data-can="ws:' + id + '">Level up \u00b7 ' + costStr(E.wsCost(S, id)) + '</button></div>';
+        '<button class="btn" data-act="wsbuy" data-id="' + id + '" data-can="ws:' + id + '" data-bind="wscost:' + id + '"></button></div>';
     });
     if (S.ws.parts.length) {
       var tags = Object.keys(E.SETS).filter(function (t) { return fx.tags[t]; }).map(function (t) {
@@ -575,6 +581,7 @@
       '<div class="stat"><small>Hull</small><b data-bind="hull"></b></div></div>' +
       '<div class="bar hull"><i data-bar="hull"></i></div>' +
       '<div class="muted small" style="margin-top:6px">Tidal stress <span data-bind="drain"></span> \u00b7 repair <span data-bind="repair"></span> (costs supplies)</div>' +
+      (S.breach || S.hull < E.HULLKIT.below ? '<button class="btn go" data-act="hullkit" data-can="hullkit" data-bind="hullkit"></button><div class="muted small">One press: hull +' + E.HULLKIT.heal + '%.</div>' : '') +
       '<div class="ladder">' + E.ORBITS.map(function (r, i) { return '<i class="' + (i < S.orbit ? 'done' : i === S.orbit ? 'now' : '') + '" title="' + r + ' Rs"></i>'; }).join('') + '</div></div>';
     h += '<div class="muted small" style="margin:4px 2px">Closer orbits run the station deeper in the hole\'s time well: more of the outside universe arrives per station-second. Yield is dilation cubed. The tides get harsher too.</div>';
     h += c ? '<button class="btn go" data-act="orbit" data-can="orbit">Move closer to ' + E.ORBITS[S.orbit + 1] + ' Rs \u00b7 ' + costStr(c) + '</button>' : '<div class="card muted">You are as close as this station can go.</div>';
@@ -617,8 +624,8 @@
         }).join('') : '<span class="muted small">Nobody is home. Wait for someone to return.</span>') + '</div>';
         E.RESCUE_IDS.forEach(function (m) {
           var rm = E.RESCUE[m];
-          h += '<button class="btn" data-act="rescue" data-id="' + st.id + '" data-m="' + m + '" data-can="resc:' + st.id + ':' + m + '">' + rm.name + ' \u00b7 ' + costStr(rm.cost) + ' \u00b7 ' + fmtTime(rm.dur) +
-            '<br><span class="small muted">' + rm.desc + ' <span data-bind="rescrisk:' + st.id + ':' + m + '"></span></span></button>';
+          h += '<button class="btn" data-act="rescue" data-id="' + st.id + '" data-m="' + m + '" data-can="resc:' + st.id + ':' + m + '">' + rm.name + ' \u00b7 <span data-bind="rcost:' + m + '"></span> \u00b7 ' + fmtTime(rm.dur) +
+            '<br><span class="small muted">' + rm.desc + ' <span data-bind="rescrisk:' + st.id + ':' + m + '"></span> \u00b7 <span data-bind="haul:' + m + '"></span></span></button>';
         });
       }
       h += '</div>';
@@ -635,7 +642,7 @@
     h += '<div class="small muted">Destination</div><div class="chips">';
     E.DEST_IDS.forEach(function (id) {
       var d = E.DESTS[id], un = E.destUnlocked(S, id);
-      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small>' + lootText(E.tripLoot(S, id, sel.lead, gearSel())) + '</small>' : '') + '</button>';
+      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small data-bind="chip:' + id + '"></small>' : '') + '</button>';
     });
     h += '</div>';
     var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
@@ -795,6 +802,7 @@
       case 'orbit': r = E.orbitCloser(S); break;
       case 'back': r = E.orbitBack(S); break;
       case 'bay': r = E.buildBay(S); break;
+      case 'hullkit': r = E.useHullKit(S); break;
       case 'dest': sel.dest = id; break;
       case 'lead': sel.lead = id; break;
       case 'gear': sel[id] = !sel[id]; break;

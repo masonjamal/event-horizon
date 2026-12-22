@@ -25,7 +25,7 @@ ck('only Debris gives scrap, only the Photon Ring gives lens glass', E.DESTS.deb
 let s = E.newState();
 ck('closed on a fresh station', !E.wsOpen(s) && !E.wsBuy(s, 'scoop').ok && !E.ocStart(s, 'energy').ok);
 s = rich(); const r0 = E.rates(s), c0 = E.wsCost(s, 'scoop'), have = s.res.scrap;
-ck('cost is a material plus supplies', c0.scrap === 12 && c0.supplies === 300 && E.wsCost(s, 'lens').lens === 8 && E.wsCost(s, 'core').exotic === 30, c0);
+ck('cost is a material plus supplies (2 min of output, never under the old price)', c0.scrap === 12 && c0.supplies === Math.max(300, Math.ceil(E.output(s, 'supplies') * 120)) && E.wsCost(E.newState(), 'scoop').supplies === 300 && E.wsCost(s, 'lens').lens === 8 && E.wsCost(s, 'core').exotic === 30, c0);
 ck('buy pays and offers 3 different parts', E.wsBuy(s, 'scoop', mulberry(1)).ok && s.res.scrap === have - 12 && s.ws.offer.list.length === 3 && new Set(s.ws.offer.list.map(p => p.k)).size === 3);
 ck('a choice must be made before the next level', !E.wsBuy(s, 'lens').ok);
 ck('energy line +3% per level', near(E.rates(s).energy / r0.energy, 1.03));

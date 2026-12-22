@@ -3,7 +3,8 @@
 const EH = require('../engine.js');
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const DAYS = +(process.argv[2] || 30), SCALE = +(process.argv[3] || 1), POLICY = process.argv[4] || 'mixed';
-const rng = mulberry(7), s = EH.newState();
+const rng = mulberry(+(process.env.SEED || 7)), s = EH.newState();
+const WORKSHOP = process.env.WS !== '0';      // WS=0 gives the old bot (no Workshop, no Overclock)
 const SESSIONS = [15 * 60 * SCALE, 45 * 60 * SCALE];            // live seconds per session
 const GAPS = [8 * 3600, 15 * 3600];                              // away seconds (the second one is capped at 12 h)
 const CHOICE = ['nohair', 'area', 'censor', 'bekenstein', 'thermo', 'weak', 'paradox', 'holo', 'erepr'];
@@ -33,7 +34,20 @@ function botSecond(sec) {
     const r = EH.CREW_IDS.filter(c => EH.crewHome(s, c));
     if (r.length) for (const m of ['tether', 'probe']) if (EH.startRescue(s, st.id, r[0], m).ok) break;
   }
+  workshop();
   deep();
+}
+// v0.3.8.1: the bot also levels the Workshop, fits the best part, overclocks (research once the Deep is open) and patches the hull.
+function workshop() {
+  if (!WORKSHOP) return;
+  if (s.ws.offer) {
+    const worth = p => (p.c ? 0 : 100) + p.v;      // clean parts first, then the biggest roll
+    let best = 0; s.ws.offer.list.forEach((p, i) => { if (worth(p) > worth(s.ws.offer.list[best])) best = i; });
+    EH.wsPick(s, best);
+  }
+  for (const id of ['lens', 'core', 'scoop']) if (EH.wsBuy(s, id, rng).ok) break;
+  if (!s.oc.sys && s.oc.heat <= 0) EH.ocStart(s, s.flags.deep ? 'research' : 'energy');
+  if (EH.useHullKit && s.breach) EH.useHullKit(s);
 }
 function deep() {
   if (!EH.deepOpen(s)) return;
@@ -69,7 +83,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k
 if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
   let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
   ck('first ring takes days (day 2.5 to 7; v0.3.7 milestone doublings make the first days faster)', milestones.ring1 >= 2.5 && milestones.ring1 <= 7);
-  ck('ring 5 takes weeks (day 12 to 30)', milestones.ring5 >= 12 && milestones.ring5 <= 30);
+  ck('ring 5 takes over a week (day 8 to 30; v0.3.8.1: the bot now uses the Workshop, which reaches it around day 9-10)', milestones.ring5 >= 8 && milestones.ring5 <= 30);
   ck('ring 10 is deep progress (after day 35)', milestones.ring10 > 35 || milestones.ring10 === undefined);
   ck('first Open Problem within the first two days', milestones['start nohair'] <= 2);
   ck('numbers stay finite', Object.values(s.res).every(isFinite));

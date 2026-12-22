@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8';
+  var GAME_VERSION = '0.3.8.1';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -57,19 +57,19 @@
   var ORBITS = [30, 24, 19, 15, 12, 10, 8, 6.5, 5, 4, 3.2, 2.6, 2.1, 1.7];
 
   var DESTS = {
-    debris: { name: 'Debris Field',      desc: 'Old wreckage circling at a safe distance.', dur: 25, risk: 0.05, cost: { supplies: 5,  energy: 20  }, lootSupplies: [8, 14],  lootExotic: [0, 1, 0.25], lootResearch: [0, 0],   lootScrap: [6, 11], unlock: 'bay' },
-    ring:   { name: 'Photon Ring Survey', desc: 'Skim where light itself orbits the hole.',   dur: 60, risk: 0.15, cost: { supplies: 12, energy: 60  }, lootSupplies: [10, 16], lootExotic: [2, 3, 1],    lootResearch: [15, 25], lootLens: [5, 9], unlock: 'debris1' },
-    skirt:  { name: 'The Skirt',          desc: 'The edge of the event horizon. Something is signaling.', dur: 90, risk: 0.30, cost: { supplies: 20, energy: 120 }, lootSupplies: [5, 10],  lootExotic: [5, 8, 1],    lootResearch: [40, 70], unlock: 'ring1' }
+    debris: { name: 'Debris Field',      desc: 'Old wreckage circling at a safe distance.', dur: 25, risk: 0.05, cost: { supplies: 5,  energy: 20  }, lootSupplies: [8, 14],  lootExotic: [0, 1, 0.25], lootResearch: [0, 0],   payMins: { supplies: 1 }, lootScrap: [6, 11], unlock: 'bay' },
+    ring:   { name: 'Photon Ring Survey', desc: 'Skim where light itself orbits the hole.',   dur: 60, risk: 0.15, cost: { supplies: 12, energy: 60  }, lootSupplies: [10, 16], lootExotic: [2, 3, 1],    lootResearch: [15, 25], payMins: { supplies: 1.5, research: 0.5 }, lootLens: [5, 9], unlock: 'debris1' },
+    skirt:  { name: 'The Skirt',          desc: 'The edge of the event horizon. Something is signaling.', dur: 90, risk: 0.30, cost: { supplies: 20, energy: 120 }, lootSupplies: [5, 10],  lootExotic: [5, 8, 1],    lootResearch: [40, 70], payMins: { supplies: 1, research: 1.25 }, unlock: 'ring1' }
   };
   var DEST_IDS = ['debris', 'ring', 'skirt'];
 
   var GEAR = {
     tether: { name: 'Tether line',  cost: { supplies: 10 }, risk: -0.10, desc: 'A line back to the station. -10% risk.' },
     shield: { name: 'Rad shielding', cost: { exotic: 1 },   risk: -0.08, desc: 'Strangelet plating. -8% risk.' },
-    // v0.3.8 run kits: bought with supplies per trip. The price grows with Hydroponics output (secs of income, never below min).
-    rations:{ name: 'Rations',       supSecs: 20, min: 40, risk: 0,     fx: 'comes back less tired' },
-    probes: { name: 'Probe swarm',   supSecs: 45, min: 60, risk: 0,     fx: '+30% materials' },
-    charts: { name: 'Star charts',   supSecs: 30, min: 50, risk: -0.06, fx: '-6% risk' }
+    // v0.3.8 run kits: bought with supplies per trip. The price is `mins` of supply output, never below min.
+    rations:{ name: 'Rations',       mins: 1 / 3, min: 40, risk: 0,     fx: 'comes back less tired' },
+    probes: { name: 'Probe swarm',   mins: 0.75, min: 60, risk: 0,     fx: '+30% materials' },
+    charts: { name: 'Star charts',   mins: 0.5, min: 50, risk: -0.06, fx: '-6% risk' }
   };
   var GEAR_IDS = ['tether', 'shield', 'rations', 'probes', 'charts'];
 
@@ -80,9 +80,9 @@
   // ---------- v0.3.8: the Workshop ----------
   // Three endless lines. Each level: a small output bonus (softcapped), paid with one trip material plus supplies, then pick 1 of 3 parts.
   var WS = {
-    scoop: { name: 'Scoop Array',  mat: 'scrap',  stat: 'energy',   per: 0.03, m0: 12, mg: 1.22, s0: 300, sg: 1.45 },
-    lens:  { name: 'Lens Works',   mat: 'lens',   stat: 'research', per: 0.03, m0: 8,  mg: 1.22, s0: 400, sg: 1.45 },
-    core:  { name: 'Strange Core', mat: 'exotic', stat: 'all',      per: 0.02, m0: 30, mg: 1.25, s0: 800, sg: 1.45 }
+    scoop: { name: 'Scoop Array',  mat: 'scrap',  stat: 'energy',   per: 0.03, mins: 2, m0: 12, mg: 1.22, s0: 300, sg: 1.45 },
+    lens:  { name: 'Lens Works',   mat: 'lens',   stat: 'research', per: 0.03, mins: 2, m0: 8,  mg: 1.22, s0: 400, sg: 1.45 },
+    core:  { name: 'Strange Core', mat: 'exotic', stat: 'all',      per: 0.02, mins: 2, m0: 30, mg: 1.25, s0: 800, sg: 1.45 }
   };
   var WS_IDS = ['scoop', 'lens', 'core'];
   var WS_SOFT = 20;                      // past this many levels the bonus and the cost growth both ease
@@ -108,15 +108,21 @@
   // ---------- v0.3.8: Overclock ----------
   // Burn supplies for a boost. Heat fills over 10 minutes and it stops by itself at 100, unless Push is on: then x2, the hull
   // suffers more and more, and at 150 it breaches. It never pushes while the app is closed.
-  var OC = { boost: 1.5, pushBoost: 2, secs: 600, max: 150, cool: 0.25, supSecs: 180, min: 150, drain: 0.5 };
+  var OC = { boost: 1.5, pushBoost: 2, secs: 600, max: 150, cool: 0.25, mins: 3, min: 150, drain: 0.5 };
   var OC_SYS = ['energy', 'research', 'supplies'];
 
   var RESCUE = {
-    tether: { name: 'Tether Haul',  dur: 60, risk: 0.05, cost: { supplies: 12 },              desc: 'Slow and steady. Lowest risk.' },
-    probe:  { name: 'Rescue Probe', dur: 30, risk: 0.15, cost: { supplies: 8, exotic: 2 },    desc: 'A fast probe on a tow cable.' },
-    dive:   { name: 'Dive',         dur: 15, risk: 0.40, cost: { energy: 80 },                desc: 'Bold and quick. If it fails, the rescuer is stranded too.' }
+    tether: { name: 'Tether Haul',  dur: 60, risk: 0.05, cost: { supplies: 12 },              mins: { supplies: 1 },    haul: 1,   desc: 'Slow and steady. Lowest risk.' },
+    probe:  { name: 'Rescue Probe', dur: 30, risk: 0.15, cost: { supplies: 8, exotic: 2 },    mins: { supplies: 0.75 }, haul: 1,   desc: 'A fast probe on a tow cable.' },
+    dive:   { name: 'Dive',         dur: 15, risk: 0.40, cost: { energy: 80 },                mins: { energy: 2 },      haul: 1.5, desc: 'Bold and quick. If it fails, the rescuer is stranded too.' }
   };
   var RESCUE_IDS = ['tether', 'probe', 'dive'];
+
+  // v0.3.8.1: what a successful rescue brings back (minutes of output, never below min). No supplies, and less research than a
+  // failed Skirt trip loses, so getting stranded never beats coming home on either.
+  var HAUL = { energy: { mins: 3, min: 150 }, research: { mins: 0.5, min: 30 } };
+  // v0.3.8.1: hull repair kit. One press, bought with supplies.
+  var HULLKIT = { mins: 2, min: 60, heal: 75, below: 80 };
 
   var DRIFT_AFTER = 1200;           // stranded crew drift free after this many seconds, no relic
   var RADIO_EVERY = 20;
@@ -427,6 +433,11 @@
     if (n > 0) return rates(s)[b.res] / n;
     s.bld[id] = 1; r = rates(s)[b.res]; s.bld[id] = 0; return r;
   }
+  // v0.3.8.1: THE scaling helper. "N minutes of current output" of energy, research or supplies, never below floor.
+  // An overclock or a breach never moves it, so neither can be used to buy cheap or cash in big.
+  function output(s, res) { return rates(s)[res] / ocMult(s, res) / (s.breach ? 0.3 : 1); }
+  function minutesOf(s, res, mins, floor) { return big(Math.ceil(Math.max(floor || 0, output(s, res) * mins * 60))); }
+
   function buildingCost(s, id) {
     var b = BUILDINGS[id];
     return Math.ceil(b.base * Math.pow(b.growth, s.bld[id]));
@@ -471,10 +482,9 @@
     if (lead && c.energy) c.energy = Math.ceil(c.energy * CREW[lead].energyCost);
     return c;
   }
-  function baseSupplyRate(s) { return rates(s).supplies / ocMult(s, 'supplies'); }     // an overclock never changes a price
   function kitCost(s, id) {
     var g = GEAR[id];
-    return g.cost ? g.cost : { supplies: Math.ceil(Math.max(g.min, baseSupplyRate(s) * g.supSecs)) };
+    return g.cost ? g.cost : { supplies: minutesOf(s, 'supplies', g.mins, g.min) };
   }
   function gearCost(gear, s) {
     var c = {};
@@ -488,6 +498,15 @@
   function matMult(s, gear) { return (1 + partFx(s).add.mats) * (gear && gear.probes ? 1.3 : 1); }
   function addCost(a, b) { var c = {}, k; for (k in a) c[k] = a[k]; for (k in b) c[k] = (c[k] || 0) + b[k]; return c; }
 
+  // Trip pay grows with income: the flat roll is multiplied so its average equals payMins of output (never below 1x).
+  function payScale(s, dest) {
+    var d = DESTS[dest], k = { supplies: 1, research: 1 };
+    ['supplies', 'research'].forEach(function (r) {
+      var range = r === 'supplies' ? d.lootSupplies : d.lootResearch, mid = (range[0] + range[1]) / 2;
+      if (mid > 0 && d.payMins[r]) k[r] = Math.max(1, big(output(s, r) * d.payMins[r] * 60) / mid);
+    });
+    return k;
+  }
   function crewRisk(s, id) {      // personal risk modifier (skill, fatigue, bond, traits)
     var c = s.crew[id], m = CREW[id].risk;
     m -= Math.min(0.08, c.trips * 0.004);
@@ -510,6 +529,30 @@
     var r = RESCUE[method].risk + crewRisk(s, rescuer);
     r -= Math.min(0.18, (st ? st.logs.filter(function (l) { return l.decoded; }).length : 0) * 0.06);
     return clamp(r, 0.02, 0.85);
+  }
+  function rescueCost(s, method) {
+    var m = RESCUE[method], c = {}, k;
+    for (k in m.cost) c[k] = m.mins[k] ? minutesOf(s, k, m.mins[k], m.cost[k]) : m.cost[k];
+    return c;
+  }
+  function rescueHaul(s, method) {
+    var h = {}, k;
+    for (k in HAUL) h[k] = minutesOf(s, k, HAUL[k].mins * RESCUE[method].haul, HAUL[k].min * RESCUE[method].haul);
+    return h;
+  }
+  function hullKitCost(s) { return { supplies: minutesOf(s, 'supplies', HULLKIT.mins, HULLKIT.min) }; }
+  function hullKitCan(s) {
+    if (s.hull >= HULLKIT.below && !s.breach) return no('The hull is fine.');
+    if (!canPay(s, hullKitCost(s))) return no('Not enough supplies.');
+    return ok();
+  }
+  function useHullKit(s) {
+    var c = hullKitCan(s);
+    if (!c.ok) return c;
+    pay(s, hullKitCost(s));
+    s.hull = Math.min(100, s.hull + HULLKIT.heal);
+    if (s.breach && s.hull >= 30) { s.breach = false; diary(s, 'the breach is sealed. the station breathes again.'); }
+    return ok('Hull patched to ' + Math.round(s.hull) + '%.');
   }
   function findStrand(s, id) { for (var i = 0; i < s.strand.length; i++) if (s.strand[i].id === id) return s.strand[i]; return null; }
   function decodeCost(s) { return 5; }
@@ -596,9 +639,10 @@
     if (activeCount(s) >= bayCap(s)) return no('Launch rail is busy.');
     var cost = addCost(launchCost(s, dest, lead), gearCost(gear, s));
     if (!canPay(s, cost)) return no('Not enough resources.');
+    var scale = payScale(s, dest);      // locked in at launch, so the card shows what you get
     pay(s, cost);
     s.crew[lead].status = 'away';
-    s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts });
+    s.expeds.push({ id: s.nextId++, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, pay: scale });
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
   }
@@ -612,7 +656,8 @@
     var fail = forced || rng() < risk;
     var loot = CREW[e.lead].loot;
     var mult = fail ? 0.35 : 1;
-    var sup = Math.round(rint(rng, d.lootSupplies[0], d.lootSupplies[1]) * loot * mult);
+    var k = e.pay || payScale(s, e.dest);
+    var sup = Math.round(rint(rng, d.lootSupplies[0], d.lootSupplies[1]) * k.supplies * loot * mult);
     var exo = 0;
     if (d.lootExotic[1] > 0) {
       var chance = d.lootExotic[2];
@@ -625,7 +670,7 @@
     if (exo && mm > 1) exo = Math.round(exo * mm);
     var scr = d.lootScrap ? Math.round(rint(rng, d.lootScrap[0], d.lootScrap[1]) * loot * mult * mm) : 0;
     var lns = d.lootLens ? Math.round(rint(rng, d.lootLens[0], d.lootLens[1]) * loot * mult * mm) : 0;
-    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * mult) : 0;
+    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult) : 0;
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     if (scr) gain(s, 'scrap', scr); if (lns) gain(s, 'lens', lns);
     var parts = [];
@@ -668,7 +713,7 @@
   // mods lists the multipliers that apply right now, for display.
   function tripLoot(s, dest, lead, gear) {
     var d = DESTS[dest], loot = lead && CREW[lead] ? CREW[lead].loot : 1, mods = [], pe = perk(s, 'lootExotic');
-    var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear);
+    var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear), k = payScale(s, dest);
     function matOf(r) { return r ? [Math.round(r[0] * loot * mm), Math.round(r[1] * loot * mm)] : null; }
     function exoOf(x) {
       var v = Math.round(x * loot);
@@ -678,8 +723,8 @@
       return v;
     }
     var out = {
-      sup: [Math.round(d.lootSupplies[0] * loot), Math.round(d.lootSupplies[1] * loot)],
-      exo: null, res: d.lootResearch[1] > 0 ? [d.lootResearch[0], d.lootResearch[1]] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
+      sup: [Math.round(d.lootSupplies[0] * k.supplies * loot), Math.round(d.lootSupplies[1] * k.supplies * loot)],
+      exo: null, res: d.lootResearch[1] > 0 ? [Math.round(d.lootResearch[0] * k.research), Math.round(d.lootResearch[1] * k.research)] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
     };
     if (d.lootExotic[1] > 0) {
       var ch = d.lootExotic[2], lo = exoOf(d.lootExotic[0]), hi = exoOf(d.lootExotic[1]);
@@ -718,8 +763,9 @@
     if (st.rescue) return no('A rescue is already underway.');
     if (!m) return no('Unknown method.');
     if (!CREW[rescuer] || !crewHome(s, rescuer)) return no('That crew member is not available.');
-    if (!canPay(s, m.cost)) return no('Not enough resources.');
-    pay(s, m.cost);
+    var cost = rescueCost(s, method);
+    if (!canPay(s, cost)) return no('Not enough resources.');
+    pay(s, cost);
     s.crew[rescuer].status = 'away';
     st.rescue = { rescuer: rescuer, method: method, start: s.clock, end: s.clock + m.dur, risk: rescueRisk(s, strandId, rescuer, method) };
     return ok(CREW[rescuer].name + ' is going after ' + CREW[st.crew].name + '.');
@@ -739,7 +785,8 @@
       s.crew[st.crew].fatigue = Math.min(s.crew[st.crew].fatigue, 40);
       var theirs = Math.max(1, Math.round((s.clock - st.since) / DILATION_RATIO / 60));
       var ours = Math.max(1, Math.round((s.clock - st.since) / 60));
-      event(s, 'rescued_' + st.id, name + ' is home', rname + ' brought ' + name + ' back. For them: ~' + theirs + ' min. For us: ~' + ours + ' min.\n\n' + RETURN_LINES[st.crew] + '\n\nThey carried back a relic: ' + relic.name + ' (' + relic.fx + ')\nBond: ' + name + ' and ' + rname + ' now trust each other (-5% risk for ' + name + ').');
+      var haul = grant(s, rescueHaul(s, r.method));
+      event(s, 'rescued_' + st.id, name + ' is home', rname + ' brought ' + name + ' back. For them: ~' + theirs + ' min. For us: ~' + ours + ' min.\n\n' + RETURN_LINES[st.crew] + '\n\nSalvaged on the way home: ' + haul + '.\n\nThey carried back a relic: ' + relic.name + ' (' + relic.fx + ')\nBond: ' + name + ' and ' + rname + ' now trust each other (-5% risk for ' + name + ').');
       diary(s, 'you got ' + name + ' back. ' + rname + ' went in after them. i have decided that is a thing i will remember.');
       if (!s.flags.firstRescue) { s.flags.firstRescue = true; diary(s, 'first rescue. i have kept almost nothing before. i kept this.'); }
       return true;
@@ -1184,7 +1231,7 @@
   function wsCost(s, line) {
     var w = WS[line], L = s.ws.lv[line] || 0, a = Math.min(L, WS_SOFT), b = Math.max(0, L - WS_SOFT), c = {};
     c[w.mat] = big(Math.ceil(w.m0 * Math.pow(w.mg, a) * Math.pow(1.12, b)));
-    c.supplies = big(Math.ceil(w.s0 * Math.pow(w.sg, a) * Math.pow(1.2, b)));
+    c.supplies = minutesOf(s, 'supplies', w.mins, big(Math.ceil(w.s0 * Math.pow(w.sg, a) * Math.pow(1.2, b))));
     return c;
   }
   function rollOffer(rng) {       // 3 different parts, at least one with no catch
@@ -1228,7 +1275,7 @@
   }
 
   // ---------- v0.3.8: Overclock ----------
-  function ocCost(s) { return { supplies: Math.ceil(Math.max(OC.min, baseSupplyRate(s) * OC.supSecs)) }; }
+  function ocCost(s) { return { supplies: minutesOf(s, 'supplies', OC.mins, OC.min) }; }
   function ocCanStart(s, sys) {
     if (!wsOpen(s)) return no('Not available yet.');
     if (OC_SYS.indexOf(sys) < 0) return no('Unknown system.');
@@ -1515,7 +1562,7 @@
   var API = {
     VERSION: VERSION, GAME_VERSION: GAME_VERSION, OFFLINE_CAP: OFFLINE_CAP, DILATION_RATIO: DILATION_RATIO,
     CREW: CREW, CREW_IDS: CREW_IDS, BUILDINGS: BUILDINGS, BUILDING_IDS: BUILDING_IDS, UPGRADES: UPGRADES, UPGRADE_IDS: UPGRADE_IDS,
-    ORBITS: ORBITS, DESTS: DESTS, DEST_IDS: DEST_IDS, GEAR: GEAR, RESCUE: RESCUE, RESCUE_IDS: RESCUE_IDS, RELICS: RELICS, DRIFT_AFTER: DRIFT_AFTER,
+    ORBITS: ORBITS, DESTS: DESTS, DEST_IDS: DEST_IDS, GEAR: GEAR, RESCUE: RESCUE, HAUL: HAUL, HULLKIT: HULLKIT, output: output, minutesOf: minutesOf, payScale: payScale, rescueCost: rescueCost, rescueHaul: rescueHaul, hullKitCost: hullKitCost, hullKitCan: hullKitCan, useHullKit: useHullKit, RESCUE_IDS: RESCUE_IDS, RELICS: RELICS, DRIFT_AFTER: DRIFT_AFTER,
     newState: newState, advance: advance, step: step, rates: rates, dilation: dilation, stress: stress, yieldMult: yieldMult, radius: radius,
     buildingCost: buildingCost, milestoneMult: milestoneMult, milestoneNext: milestoneNext, milestonesHit: milestonesHit, moduleRate: moduleRate, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
