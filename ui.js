@@ -724,7 +724,7 @@
       var d = E.EVENTS[S.ev.pending.id], cs = E.eventChoices(S);
       return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(d.title) + '</h3><p>' + esc(d.body(S)) + '</p>' +
         cs.map(function (q) {
-          return '<button class="btn choice" data-act="evpick" data-id="' + q.id + '" data-can="ev:' + q.id + '"><b>' + esc(q.label) + '</b><br><span class="small muted">' + esc(q.desc) + (q.why && !q.can ? ' \u00b7 ' + esc(q.why) : '') + '</span></button>';
+          return '<button class="btn choice" data-act="evpick" data-id="' + q.id + '" data-can="ev:' + q.id + '"><b>' + esc(q.label) + '</b><br><span class="small muted">' + esc((q.scaled ? 'Costs ' + costStr(q.cost) + '. ' : '') + q.desc) + (q.why && !q.can ? ' \u00b7 ' + esc(q.why) : '') + '</span></button>';
         }).join('') + '<button class="btn alt" data-act="evclose">Decide later</button></div></div>';
     }
     if (!m) return '';

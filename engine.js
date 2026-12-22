@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.1';
+  var GAME_VERSION = '0.3.8.1b';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -205,17 +205,18 @@
       body: function (s) { return 'A broken hull is tumbling past at a safe distance. Old, cold, probably empty. Pip is already pressed against the airlock window, saying "just a quick look" in a voice that has never once meant a quick look.'; },
       expire: 'a wreck came by and went on while nobody was looking. it did not wait.',
       choices: [
-        { id: 'salvage', label: 'Send Pip to salvage it', desc: 'Costs 6 supplies. Pip comes back tired. It might bite back.', cost: { supplies: 6 }, tag: 'take', needs: crewReady('pip'),
+        { id: 'salvage', label: 'Send Pip to salvage it', desc: 'Pip comes back tired. It might bite back.', cost: { supplies: 6 }, mins: 0.25, tag: 'take', needs: crewReady('pip'),
           run: function (s, rng) {
+            var k = evCost(s, this).supplies / 6;
             tire(s, 'pip', 12);
             if (rng() < 0.7) {
-              var g = grant(s, { supplies: rint(rng, 14, 22), exotic: rng() < 0.5 ? 1 : 2, research: 12 });
+              var g = grant(s, { supplies: Math.round(rint(rng, 14, 22) * k), exotic: rng() < 0.5 ? 1 : 2, research: sc(s, 'research', 30, 12) });
               return { title: 'Wreck: salvaged', text: 'Pip cut into the wreck and came back with the reactor core still warm. ' + g + '.', diary: 'you took a dead ship apart and kept the pieces. it was already falling. i was not offended.' };
             }
-            var lost = hit(s, 10), g2 = grant(s, { supplies: 6 });
+            var lost = hit(s, 10), g2 = grant(s, { supplies: Math.round(6 * k) });
             return { title: 'Wreck: it bit back', text: 'The wreck was rigged with something old and angry. Pip is fine, and furious. ' + g2 + (lost ? '. Hull -' + lost + '%.' : '.'), diary: 'the wreck bit back. i enjoyed that more than i should say. pip did not.' };
           } },
-        { id: 'scan', label: 'Scan it from here', desc: 'Costs 15 energy. Safe. A few readings for the Faculty.', cost: { energy: 15 }, tag: 'study',
+        { id: 'scan', label: 'Scan it from here', desc: 'Safe. A few readings for the Faculty.', cost: { energy: 15 }, mins: 0.25, tag: 'study',
           run: function (s, rng) {
             var g = grant(s, { research: sc(s, 'research', 90, 10) });
             return { title: 'Wreck: scanned', text: 'The scan found nothing alive and one interesting alloy. ' + g + '.', diary: 'you looked and did not touch. i respect that. mostly.' };
@@ -230,9 +231,9 @@
       body: function (s) { return 'Horizon: "A swarm of grit is crossing the orbit. Small, fast, rude. Impact in about a minute."'; },
       expire: 'a swarm of grit crossed the orbit while you were away. the hull has a few new freckles. it forgave them.',
       choices: [
-        { id: 'shields', label: 'Spin up the shields', desc: 'Costs 25 energy. No damage.', cost: { energy: 25 }, tag: 'careful',
+        { id: 'shields', label: 'Spin up the shields', desc: 'No damage.', cost: { energy: 25 }, mins: 0.5, tag: 'careful',
           run: function (s, rng) { return { title: 'Swarm: shielded', text: 'The shields hummed and the grit pinged off like hail on a tin roof. No damage.', diary: 'you spent power to keep a few grains off the hull. the grains were not grateful. grains rarely are.' }; } },
-        { id: 'brace', label: 'Have Vik brace the hull', desc: 'Costs 8 supplies. Usually fine.', cost: { supplies: 8 }, tag: 'help', needs: crewReady('vik'),
+        { id: 'brace', label: 'Have Vik brace the hull', desc: 'Usually fine.', cost: { supplies: 8 }, mins: 0.25, tag: 'help', needs: crewReady('vik'),
           run: function (s, rng) {
             tire(s, 'vik', 8);
             if (rng() < 0.8) return { title: 'Swarm: braced', text: 'Vik patched the seams as they opened. No damage. Vik wants it noted that this was fun.', diary: 'vik held the hull together with tape and opinions. it held.' };
@@ -302,12 +303,12 @@
       },
       expire: 'a voice said the name of the station for ten minutes. nobody answered. it stopped, politely.',
       choices: [
-        { id: 'listen', label: 'Listen closely', desc: 'Costs 10 research. Learn what you can.', cost: { research: 10 }, tag: 'study',
+        { id: 'listen', label: 'Listen closely', desc: 'Learn what you can.', cost: { research: 10 }, mins: 0.5, tag: 'study',
           run: function (s, rng) {
             var g = grant(s, { research: sc(s, 'research', 150, 60) });
             return { title: 'Voice: logged', text: 'The voice never asked for anything. The Faculty logged every syllable. ' + g + '.', diary: 'you listened. it asked nothing. i find that more unsettling than a demand.' };
           } },
-        { id: 'answer', label: 'Answer it', desc: 'Costs 20 energy. Might get an answer back.', cost: { energy: 20 }, tag: 'bold',
+        { id: 'answer', label: 'Answer it', desc: 'Might get an answer back.', cost: { energy: 20 }, mins: 0.5, tag: 'bold',
           run: function (s, rng) {
             if (rng() < 0.5) { var g = grant(s, { exotic: 2 }); return { title: 'Voice: it answered', text: 'Something answered, politely, and left a gift in the signal: ' + g + '.', diary: 'you answered something you could not see. i would have been polite too. it was polite back.' }; }
             return { title: 'Voice: static', text: 'Static, then a long, polite silence.', diary: 'you answered and got static. the static has been very quiet since. i think it is thinking.' };
@@ -881,12 +882,18 @@
     if (!ids.length) { ev.need = ev.live + 120; return; }
     fireEvent(s, ids[Math.floor(rng() * ids.length) % ids.length]);
   }
+  // v0.3.8.1b: paid choices cost N minutes of current output, never under the old price. Strangelet trades have no `mins` and stay flat.
+  function evCost(s, c) {
+    if (!c.mins) return c.cost;
+    var out = {}; for (var res in c.cost) out[res] = minutesOf(s, res, c.mins, c.cost[res]);
+    return out;
+  }
   function eventChoices(s) {
     var p = s.ev.pending, d = p && EVENTS[p.id];
     if (!d) return [];
     return d.choices.map(function (c) {
-      var why = c.needs ? c.needs(s) : null, afford = canPay(s, c.cost);
-      return { id: c.id, label: c.label, desc: c.desc, cost: c.cost, tag: c.tag, free: !Object.keys(c.cost).length && !c.needs,
+      var why = c.needs ? c.needs(s) : null, cost = evCost(s, c), afford = canPay(s, cost);
+      return { id: c.id, label: c.label, desc: c.desc, cost: cost, scaled: !!c.mins, tag: c.tag, free: !Object.keys(c.cost).length && !c.needs,
                can: !why && afford, why: why || (afford ? '' : 'Not enough resources.') };
     });
   }
@@ -898,9 +905,9 @@
     if (!c) return no('Unknown choice.');
     var why = c.needs ? c.needs(s) : null;
     if (why) return no(why);
-    if (!canPay(s, c.cost)) return no('Not enough resources.');
-    pay(s, c.cost);
-    var out = c.run(s, rng);
+    var cost = evCost(s, c);
+    if (!canPay(s, cost)) return no('Not enough resources.');
+    var out = (pay(s, cost), c.run(s, rng));
     s.ev.pending = null; s.ev.live = 0; s.ev.need = nextNeed(rng);
     s.ev.picks.push({ e: p.id, c: c.id }); if (s.ev.picks.length > 40) s.ev.picks.splice(0, s.ev.picks.length - 40);
     event(s, 'ev_' + p.id + '_' + (s.nextId++), out.title, out.text);
