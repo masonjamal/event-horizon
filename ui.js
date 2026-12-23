@@ -17,7 +17,7 @@
   function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
-  var sel = { oc: 'energy', orbit: null, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, resc: {} };
+  var sel = { oc: 'energy', orbit: null, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, raw: false, resc: {} };
   var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
@@ -54,6 +54,12 @@
     lens: '<path d="M8 1C13.500 4.500 13.500 11.500 8 15 2.500 11.500 2.500 4.500 8 1z" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="1.4"/><path d="M6.300 5.200c-.8 1.700-.8 3.900 0 5.600" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>'
   };
   var ICON_NAME = { energy: 'energy', research: 'research', supplies: 'supplies', exotic: 'Strangelets', scrap: 'scrap', lens: 'lens glass' };
+  var KIT_SHORT = { rations: 'Rations', probes: 'Probes', charts: 'Charts' };
+  var KIT_ICONS = {      // ration tin, probe with antennae, folded chart
+    rations: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 7h14v13H5zM4 4h16v3H4zM5 11h14M5 16h14"/></g>',
+    probes: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="5"/><path d="M8.5 9.5 4 4M15.5 9.5 20 4M12 18v4M7 13H2M17 13h5"/></g>',
+    charts: '<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></g><circle cx="12" cy="11" r="1.6" fill="currentColor"/>'
+  };
   function ic(k) { return '<span class="ri ri-' + k + '" role="img" aria-label="' + ICON_NAME[k] + '" title="' + ICON_NAME[k] + '"><svg viewBox="0 0 16 16" aria-hidden="true">' + ICONS[k] + '</svg></span>'; }
   function tok(k) { return '\u0002' + k + '\u0002'; }
   function amt(n, k) { return n + '\u00a0' + tok(k); }
@@ -182,7 +188,8 @@
     }
     return true;
   }
-  function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); return g; }
+  function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); g.raw = sel.raw; return g; }
+  function clearGear() { E.GEAR_IDS.forEach(function (id) { sel[id] = false; }); sel.raw = false; }
   function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
   function lootText(l) {
     var o = [amt(rng2(l.sup), 'supplies')];
@@ -195,7 +202,7 @@
   function riskText(r) { return pct(r) + ' risk'; }
   function planText(p) {
     var g = E.GEAR_IDS.filter(function (id) { return p.gear[id]; }).map(function (id) { return E.GEAR[id].name; });
-    return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '');
+    return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '') + (p.gear.raw ? ', raw' : '');
   }
   function stopText(why) {
     if (why === 'hull') return 'the hull is low.';
@@ -1006,6 +1013,7 @@
       var n = E.CREW[st.crew].name;
       h += '<div class="card bad"><div class="row"><div><b>' + n + ' is stranded</b><div class="muted small">' + E.DESTS[st.dest].name + '</div></div></div>' +
         '<div class="small muted" style="margin-top:6px" data-bind="strt:' + st.id + '"></div>';
+      if (st.raw && !st.rawPaid) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Raw run: the first log you clear pays ' + mk(amt('+' + fmt(E.rawPay(S)), 'research')) + '.</div>';
       st.logs.forEach(function (l, i) {
         h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + esc(l.decoded ? l.text : l.garbled);
         if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costH({ research: E.decodeCost(S) }) + '</button>';
@@ -1048,11 +1056,17 @@
       var ok = home.indexOf(id) >= 0;
       return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : S.crew[id].status) + '</small></button>';
     }).join('') + '</div>';
-    h += '<div class="small muted" style="margin-top:12px">Gear and kits (used up each trip)</div><div class="chips">' + E.GEAR_IDS.map(function (id) {
+    h += '<div class="small muted" style="margin-top:12px">Gear (used up each trip)</div><div class="chips">' + E.GEAR_IDS.filter(function (id) { return E.KIT_IDS.indexOf(id) < 0; }).map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '">' + g.name +
-        '<small>' + (g.cost ? costH(g.cost) : '<span data-bind="kit:' + id + '"></span>') + ' \u00b7 ' + (g.fx || (Math.round(g.risk * 100) + '% risk')) + '</small></button>';
+        '<small>' + costH(g.cost) + ' \u00b7 ' + Math.round(g.risk * 100) + '% risk</small></button>';
     }).join('') + '</div>';
+    h += '<div class="small muted" style="margin-top:12px">Kits</div><div class="kits">' + E.KIT_IDS.map(function (id) {
+      var g = E.GEAR[id];
+      return '<button class="pick kit' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '" aria-label="' + g.name + ', ' + g.fx + '" title="' + g.name + ': ' + g.fx + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' + KIT_ICONS[id] + '</svg><b>' + KIT_SHORT[id] + '</b><small>' + g.fx + '</small><small data-bind="kit:' + id + '"></small></button>';
+    }).join('') + '</div>';
+    h += '<button class="pick rawbtn' + (sel.raw ? ' on' : '') + '" data-act="raw" aria-pressed="' + sel.raw + '">Raw run<small>No kits. +' + pct(E.RAW.risk) + ' risk. If they get stranded, the first radio log you clear pays ' + mk(amt('+' + fmt(E.rawPay(S)), 'research')) + '.</small></button>';
     h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
@@ -1143,7 +1157,7 @@
       S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''),
+      S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
@@ -1214,8 +1228,9 @@
       case 'hullkit': r = E.useHullKit(S); break;
       case 'dest': sel.dest = id; break;
       case 'lead': sel.lead = id; break;
-      case 'gear': sel[id] = !sel[id]; break;
-      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) E.GEAR_IDS.forEach(function (g) { sel[g] = false; }); break;
+      case 'gear': sel[id] = !sel[id]; if (sel[id] && E.KIT_IDS.indexOf(id) >= 0) sel.raw = false; break;
+      case 'raw': sel.raw = !sel.raw; if (sel.raw) E.KIT_IDS.forEach(function (k) { sel[k] = false; }); break;
+      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) clearGear(); break;
       case 'auto': r = E.setAuto(S, !S.auto.on); break;
       case 'setres': r = E.setReserve(S, id); break;
       case 'stview': stView = id; window.scrollTo(0, 0); break;
@@ -1232,7 +1247,7 @@
         break;
       case 'fire':
         if (!(coverAt > Date.now())) return;
-        r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) { coverAt = 0; clearTimeout(coverT); S.con.used = true; E.GEAR_IDS.forEach(function (g) { sel[g] = false; }); } break;
+        r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) { coverAt = 0; clearTimeout(coverT); S.con.used = true; clearGear(); } break;
       case 'intercom': icom = E.advise(S); S.con.used = true; buzz(); break;
       case 'icgo':
         if (icom && icom.go) { if (icom.go === 'con' || icom.go === 'ws' || icom.go === 'mods') { tab = 'station'; stView = icom.go; } else tab = icom.go; window.scrollTo(0, 0); }

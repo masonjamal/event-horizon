@@ -22,6 +22,9 @@ Saves live in the browser on that device (upgrading never touches them). **More 
 - **Quality of life (v0.3.1).** Hold Build, Tune or a module button to keep buying (slow at first, then faster; stops on release, when you can not afford the next one, or if your finger slides off; Ring and Open Problem starts stay single tap). Buy x1 / x10 / Max for modules. "Tune all affordable" on the Deep tab (cheapest first, tune-ups only). Pin a goal with the star on a ring, tune-up or problem and Next up shows its ETA and progress. A quiet ready dot on the Deep tab. A haptic tick on a buy. Collapsible Solved and Tuned sections. "While you were away" also lists what you can now afford. Settings in More: haptics, hold speed, reduced scene, number format.
 - **Stats page** (More > Stats): time played, rings built, problems solved, rescues, expeditions, events answered. Read-only, built from existing state.
 
+## Kits and raw run (v0.3.9.3d)
+Three kit toggles on the trip card. Raw run packs none: +15% risk, and a stranding's first cleared radio log pays twice a listen-in in research.
+
 ## Frame rate
 More > Settings > Frame rate (60 / 120 / 165 / Max), per device, applies while in use.
 

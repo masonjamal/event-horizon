@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.3c';
+  var GAME_VERSION = '0.3.9.3d';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -82,6 +82,11 @@
     charts: { name: 'Star charts',   mins: 0.5, min: 50, risk: -0.06, fx: '-6% risk' }
   };
   var GEAR_IDS = ['tether', 'shield', 'rations', 'probes', 'charts'];
+  // v0.3.9.3d: raw run = no kits on purpose (simply leaving them off is a normal trip). Riskier, and if it strands someone,
+  // the first of their radio logs you clear pays research (`pay` x a listen-in).
+  var KIT_IDS = ['rations', 'probes', 'charts'];
+  var RAW = { risk: 0.15, pay: 2 };
+  function isRaw(gear) { return !!(gear && gear.raw) && !KIT_IDS.some(function (id) { return gear[id]; }); }
 
   // v0.3.8: names shown on screen. Internal keys never change (exotic is displayed as Strangelets).
   var RES_NAMES = { energy: 'energy', research: 'research', supplies: 'supplies', exotic: 'Strangelets', scrap: 'scrap', lens: 'lens glass' };
@@ -563,7 +568,8 @@
     r += perk(s, 'risk') + partFx(s).bad.risk;
     GEAR_IDS.forEach(function (id) { if (gear && gear[id]) r += GEAR[id].risk; });
     if (alertFor(s, gear)) r -= CON.alertRisk;
-    return clamp(r, 0.02, 0.85);
+    r = clamp(r, 0.02, 0.85);
+    return isRaw(gear) ? Math.min(0.85, r + RAW.risk) : r;      // added after the floor, so a veteran crew still feels it
   }
   function riskUnknown(s, dest) { return dest === 'skirt' && !s.flags.firstStrand; }
 
@@ -620,6 +626,12 @@
     }
     return out;
   }
+  function rawPay(s) { return RAW.pay * sigPay(s); }
+  function rawLogPay(s, st) {      // once per stranding, so getting stranded on purpose never turns into a farm
+    if (!st || !st.raw || st.rawPaid) return '';
+    var n = rawPay(s); st.rawPaid = true; gain(s, 'research', n);
+    return ' Raw run log: +' + n + ' research.';
+  }
   function decodePlay(s, strandId, idx, taps) {
     var st = strandId ? findStrand(s, strandId) : null;
     var log = strandId ? st && st.logs[idx] : s.sig.cur && s.sig.cur.n === idx ? s.sig.cur : null;
@@ -632,7 +644,7 @@
       var pay_ = sigPay(s);
       gain(s, 'research', pay_); paid = ' +' + pay_ + ' research.';
       s.sig.cur = null;
-    }
+    } else paid = rawLogPay(s, st);
     if (log.missed) return ok('Signal clear.' + paid);
     s.op.streak = (s.op.streak || 0) + 1;
     var cut = streakCut(s), mins = Math.round(cut / 60);
@@ -778,9 +790,10 @@
     if (rail === undefined) rail = pickRail(s, lead);
     pay(s, cost);
     s.crew[lead].status = 'away';
-    s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, pay: scale });
+    s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, raw: isRaw(gear), pay: scale });
     var plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch on this rail
     GEAR_IDS.forEach(function (id) { if (gear[id]) plan.gear[id] = true; });
+    if (isRaw(gear)) { plan.gear.raw = true; s.flags.firstRaw = true; }
     var plans = s.auto.plans;
     while (plans.length <= rail) plans.push(null);
     plans.forEach(function (p, i) { if (p && p.lead === lead) plans[i] = null; });      // one lead repeats on one rail only
@@ -844,7 +857,7 @@
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
     c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? 10 : 22), 0, 100);
-    var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts, alert: !!e.alert };
+    var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts, alert: !!e.alert, raw: !!e.raw };
     var forced = riskUnknown(s, e.dest);
     var risk = tripRisk(s, e.dest, e.lead, gear);
     var fail = forced || rng() < risk;
@@ -893,6 +906,7 @@
       var firstTime = !s.flags.firstStrand;
       s.trips[e.dest]++;
       strandCrew(s, e.lead, e.dest, rng);
+      if (e.raw) s.strand[s.strand.length - 1].raw = true;
       if (firstTime) {
         s.flags.firstStrand = true;
         event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Trips tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
@@ -1012,7 +1026,7 @@
     var cost = { research: decodeCost(s) };
     if (!canPay(s, cost)) return no('Not enough research.');
     pay(s, cost); st.logs[idx].decoded = true;
-    return ok('Decoded.');
+    return ok('Decoded.' + rawLogPay(s, st));
   }
 
   var CAT_LINES = [
@@ -1730,6 +1744,7 @@
       if (!p || typeof p !== 'object' || !DESTS[p.dest] || !CREW[p.lead]) return null;
       var plan = { dest: p.dest, lead: p.lead, gear: {} };
       GEAR_IDS.forEach(function (id) { if (p.gear && p.gear[id] === true) plan.gear[id] = true; });
+      if (isRaw(p.gear)) plan.gear.raw = true;
       return plan;
     }
     var cap = bayCap(s), seen = {};
@@ -1912,6 +1927,7 @@
     ORBITS: ORBITS, DESTS: DESTS, DEST_IDS: DEST_IDS, GEAR: GEAR, RESCUE: RESCUE, HAUL: HAUL, HULLKIT: HULLKIT, output: output, minutesOf: minutesOf, payScale: payScale, rescueCost: rescueCost, rescueHaul: rescueHaul, hullKitCost: hullKitCost, hullKitCan: hullKitCan, useHullKit: useHullKit, RESCUE_IDS: RESCUE_IDS, RELICS: RELICS, DRIFT_AFTER: DRIFT_AFTER,
     newState: newState, advance: advance, step: step, rates: rates, dilation: dilation, stress: stress, yieldMult: yieldMult, radius: radius,
     buildingCost: buildingCost, milestoneMult: milestoneMult, milestoneNext: milestoneNext, milestonesHit: milestonesHit, moduleRate: moduleRate, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
+    KIT_IDS: KIT_IDS, RAW: RAW, isRaw: isRaw, rawPay: rawPay,
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, RAIL: RAIL, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,

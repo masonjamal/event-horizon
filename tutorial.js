@@ -27,6 +27,8 @@
       text: 'Something is out there. Open the Trips tab and build the Launch Bay.' },
     { id: 'trip', title: 'First trip', when: function (s) { return s.bayBuilt; }, done: function (s) { return !!s.flags.firstLaunch; },
       text: 'Pick a destination and a crew lead, then Launch. The card shows the risk and the reward before you commit. Tired crew are riskier, so rotate them.' },
+    { id: 'raw', title: 'Kits and raw runs', when: function (s) { return !!s.flags.firstLaunch && s.trips.debris + s.trips.ring + s.trips.skirt >= 2; }, done: function (s) { return !!s.flags.firstRaw; },
+      text: 'On Trips, tap the kit icons to pack rations, probes or charts. Raw run packs none: riskier, but a stranded lead\'s first radio log then pays research.' },
     { id: 'event', title: 'Something drifting in', when: function (s) { return !!s.ev.pending; },
       text: 'Tap the banner to look. There is always a free choice, and ignoring it costs nothing.' },
     { id: 'workshop', title: 'Workshop open', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstWorkshop; },
