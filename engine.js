@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.2';
+  var GAME_VERSION = '0.3.9.3';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -362,7 +362,7 @@
   function rint(rng, lo, hi) { return lo + Math.floor(rng() * (hi - lo + 1)); }
   function has(s, id) { return !!s.upg[id]; }
 
-  function defaultSettings() { return { haptics: true, hold: 'normal', lite: false, fmt: 'short', qty: '1', fold: { solved: false, tuned: false } }; }
+  function defaultSettings() { return { haptics: true, hold: 'normal', lite: false, fmt: 'short', qty: '1', tut: true, fold: { solved: false, tuned: false } }; }
   function newState() {
     var crew = {};
     CREW_IDS.forEach(function (id) { crew[id] = { status: 'ready', fatigue: 0, trips: 0, bond: null, lines: 0 }; });
@@ -392,6 +392,7 @@
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
       oc: { sys: null, heat: 0, push: false, charge: 0, bank: 0 },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
+      tut: { seen: {} },                // tutorial tips already dismissed
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
@@ -892,7 +893,7 @@
       strandCrew(s, e.lead, e.dest, rng);
       if (firstTime) {
         s.flags.firstStrand = true;
-        event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Expeditions tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
+        event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Trips tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
         diary(s, 'i held ' + name + ' for a moment. i did not mean anything by it. you are making that face. i can feel it.');
       } else {
         event(s, 'strand_' + e.id, name + ' is stranded', d.name + ' went wrong. ' + summary + ' recovered. Send a rescue.');
@@ -1600,6 +1601,7 @@
       lite: typeof set.lite === 'boolean' ? set.lite : d.lite,
       fmt: set.fmt === 'sci' ? 'sci' : 'short',
       qty: ['1', '10', 'max'].indexOf(set.qty) >= 0 ? set.qty : d.qty,
+      tut: typeof set.tut === 'boolean' ? set.tut : d.tut,
       fold: { solved: fold.solved === true, tuned: fold.tuned === true }
     };
     var p = s.pin, good = null;
@@ -1775,6 +1777,7 @@
       }
     }
     merge(s, o);
+    if (!s.tut || typeof s.tut !== 'object' || !s.tut.seen || typeof s.tut.seen !== 'object') s.tut = { seen: {} };
     s.v = VERSION; s.gv = GAME_VERSION;
     CREW_IDS.forEach(function (id) { if (!s.crew[id]) s.crew[id] = { status: 'ready', fatigue: 0, trips: 0, bond: null, lines: 0 }; });
     if (!Array.isArray(s.queue)) s.queue = [];
@@ -1787,6 +1790,7 @@
     migrateV2(s, o);
     migrateV3(s, o);
     migrateV4(s, o);
+    if (!(o.set && typeof o.set.tut === 'boolean') && s.set) s.set.tut = false;   // a save from before the tutorial: already knows the game
     migrateV5(s, o);
     migrateAuto(s);
     migrateSig(s);

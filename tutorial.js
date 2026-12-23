@@ -1,0 +1,72 @@
+/* Event Horizon - tutorial: Vik's tips (one at a time, only when they matter) and the How to play page.
+ * Pure data and logic (no DOM). Tips read the save and never change it; ui.js records what was dismissed in state.tut.seen. */
+(function (root) {
+  'use strict';
+  // Order = priority: urgent things first, then the order a new player meets them.
+  // when = the tip is relevant now. done = the player already did it, so do not say it.
+  var TIPS = [
+    { id: 'breach', title: 'Hull breach', when: function (s) { return s.breach; },
+      text: 'Production is at 30% until the hull is back to 30. Supplies repair it on their own. Use Patch the hull on the Orbit tab, or back off a step.' },
+    { id: 'stranded', title: 'Someone is stranded', when: function (s) { return s.strand.length > 0; },
+      text: 'Go to Trips and send a rescuer. Tune in the radio logs first: it lowers the risk. Nobody is lost for good, they drift home eventually.' },
+    { id: 'welcome', title: 'Welcome aboard', when: function () { return true; }, done: function (s) { return s.bld.collector > 0; },
+      text: 'I\'m Vik. This station sits next to a black hole and you keep it growing. Start by tapping Scoop plasma on the Station tab for energy.' },
+    { id: 'collector', title: 'Let it work for you', when: function (s) { return s.total.energy >= 10; }, done: function (s) { return s.bld.collector > 0; },
+      text: 'Build a Plasma Collector. It makes energy on its own, and keeps going while the app is closed (up to 12 hours).' },
+    { id: 'lab', title: 'Research', when: function (s) { return s.bld.collector >= 3; }, done: function (s) { return s.bld.lab > 0; },
+      text: 'Build a Lab Module. Research unlocks upgrades, and new parts of the game. Hold any Build button to keep buying.' },
+    { id: 'farm', title: 'Supplies', when: function (s) { return s.bld.lab >= 1; }, done: function (s) { return s.bld.farm > 0; },
+      text: 'Build Hydroponics. Supplies repair the hull and pay for trips, so do not skip it.' },
+    { id: 'faculty', title: 'The Faculty', when: function (s, E) { return s.bld.lab >= 1 && E.UPGRADE_IDS.some(function (u) { return E.upgradeVisible(s, u); }); }, done: function (s) { return Object.keys(s.upg).length > 0; },
+      text: 'They have ideas. Upgrades sit under The Faculty on the Station tab and are paid with research. They last for good.' },
+    { id: 'orbit', title: 'How close?', when: function (s) { return s.bld.lab >= 2; }, done: function (s) { return s.orbit > 0; },
+      text: 'On the Orbit tab you can move closer to the hole. Everything produces more, but the tides wear the hull. Backing off is always free.' },
+    { id: 'hull', title: 'Watch the hull', when: function (s) { return s.hull < 80; },
+      text: 'Repairs use supplies. If the hull keeps dropping, build Hydroponics or back off a step. There is a patch button on the Orbit tab.' },
+    { id: 'signal', title: 'A signal', when: function (s) { return !!s.flags.signal; }, done: function (s) { return s.bayBuilt; },
+      text: 'Something is out there. Open the Trips tab and build the Launch Bay.' },
+    { id: 'trip', title: 'First trip', when: function (s) { return s.bayBuilt; }, done: function (s) { return !!s.flags.firstLaunch; },
+      text: 'Pick a destination and a crew lead, then Launch. The card shows the risk and the reward before you commit. Tired crew are riskier, so rotate them.' },
+    { id: 'event', title: 'Something drifting in', when: function (s) { return !!s.ev.pending; },
+      text: 'Tap the banner to look. There is always a free choice, and ignoring it costs nothing.' },
+    { id: 'workshop', title: 'Workshop open', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstWorkshop; },
+      text: 'Trip salvage buys Workshop levels (Station tab). Each level lets you pick one of three parts. Three with the same tag give a set bonus.' },
+    { id: 'experiment', title: 'Experiments', when: function (s) { return !!s.flags.xpIntro; }, done: function (s) { return !!s.flags.firstExperiment; },
+      text: 'On the Station tab. They take real time, run while the app is closed, and each unlocks a bigger upgrade.' },
+    { id: 'repeat', title: 'Skip the clicking', when: function (s) { return !!s.flags.firstLaunch && s.trips.debris + s.trips.ring + s.trips.skirt >= 3; }, done: function (s) { return s.auto.on; },
+      text: 'Repeat last trip (on Trips) sends the same crew again for you.' },
+    { id: 'deep', title: 'The Deep', when: function (s) { return !!s.flags.deep; }, done: function (s) { return s.obs.rings > 0; },
+      text: 'The long game. Rings give permanent bonuses. Open Problems give perks, and some choices close others. Next up points at the closest buy.' }
+  ];
+
+  function current(s, E) {
+    if (!s || !s.set || !s.set.tut) return null;
+    var seen = (s.tut && s.tut.seen) || {};
+    for (var i = 0; i < TIPS.length; i++) {
+      var t = TIPS[i];
+      if (seen[t.id] || (t.done && t.done(s, E)) || !t.when(s, E)) continue;
+      return t;
+    }
+    return null;
+  }
+
+  // How to play: basics always, later systems only once found (no spoilers).
+  function guide(s, E) {
+    var g = [
+      ['The goal', 'Keep the station growing at the edge of the black hole, and find out what is out there. There is no way to lose your save by playing.'],
+      ['Energy, research, supplies', 'Energy builds modules (Plasma Collectors make it). Labs make research, which pays for Faculty upgrades. Hydroponics makes supplies, which repair the hull. Modules get big jumps at 25, 50 and 100 of a kind.'],
+      ['Orbit and hull', 'Closer orbits produce more and wear the hull faster. Repairs use supplies. At zero hull, production drops to 30% until repairs reach 30. Backing off is free.'],
+      ['Away time', 'The station keeps working while the app is closed, up to 12 hours. Random events only happen while you are playing.']
+    ];
+    if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules.']);
+    if (s.strand.length || s.flags.firstStrand) g.push(['Rescues', 'A stranded crew member needs a rescuer. Tuning in their radio logs lowers the risk. If nobody goes, they drift home in the end.']);
+    if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while.']);
+    if (s.flags.xpIntro) g.push(['Experiments', 'Timed projects on the Station tab. Each unlocks a bigger upgrade.']);
+    if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems are permanent progress. Pin one with the star to see how long until you can afford it.']);
+    return g;
+  }
+
+  var API = { TIPS: TIPS, current: current, guide: guide };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  else root.EHTut = API;
+})(typeof self !== 'undefined' ? self : this);

@@ -406,7 +406,7 @@
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
       var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur) ? '<span class="badge"></span>' : '';
-      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || (tab === 'stats' && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
+      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || ((tab === 'stats' || tab === 'help') && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
   }
 
@@ -757,6 +757,22 @@
     var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
     return d ? d + 'd ' + h + 'h ' + m + 'm' : h ? h + 'h ' + m + 'm' : m + 'm';
   }
+  function pHelp() {
+    return '<button class="btn alt" data-act="tab" data-id="more">Back</button><h2>How to play</h2>' + window.EHTut.guide(S, E).map(function (g) {
+      return '<div class="card"><b>' + g[0] + '</b><div class="small">' + g[1] + '</div></div>';
+    }).join('') + '<div class="muted small" style="margin:4px 2px">More shows up here as you find it.</div>';
+  }
+  function tipNow() { var t = window.EHTut && E ? window.EHTut.current(S, E) : null; return t && !awayReport && !S.queue.length && !evOpen ? t : null; }
+  function renderTip() {
+    var el = $('tip'); if (!el) return;
+    var t = tipNow(), id = t ? t.id : '';
+    if (el.getAttribute('data-tip') !== id) {
+      el.setAttribute('data-tip', id);
+      el.innerHTML = t ? '<div class="tiphead"><span>Vik</span><b>' + t.title + '</b></div><p>' + t.text + '</p><div class="tipbtns"><button type="button" class="pick mini on" data-act="tutok" data-id="' + id + '">Got it</button><button type="button" class="pick mini" data-act="tutoff">Turn tips off</button></div>' : '';
+    }
+    document.body.classList.toggle('hastip', !!t);
+    document.documentElement.style.setProperty('--tiph', (t ? el.offsetHeight : 0) + 'px');
+  }
   function pStats() {       // read-only, everything comes from state that already exists
     var trips = 0; E.DEST_IDS.forEach(function (d) { trips += S.trips[d] || 0; });
     var answered = Math.max(0, S.ev.count - S.ev.missed - (S.ev.pending ? 1 : 0));
@@ -942,6 +958,8 @@
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
     h += '<h2>Settings</h2><div class="card">' +
+      '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
+      '<button class="pick mini' + (S.set.tut ? ' on' : '') + '" data-act="settut" aria-pressed="' + S.set.tut + '">' + (S.set.tut ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
       '<button class="pick mini' + (S.set.haptics ? ' on' : '') + '" data-act="sethaptics" aria-pressed="' + S.set.haptics + '">' + (S.set.haptics ? 'On' : 'Off') + '</button></div>' +
       '<div class="small" style="margin-top:12px"><b>Hold speed</b> <span class="muted">how fast holding a button repeats</span></div><div class="chips">' +
@@ -956,6 +974,7 @@
       [['low', 'Low'], ['safe', 'Safe'], ['high', 'High']].map(function (q) { return '<button class="pick mini' + (S.auto.reserve === q[0] ? ' on' : '') + '" data-act="setres" data-id="' + q[0] + '" aria-pressed="' + (S.auto.reserve === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="small" style="margin-top:12px"><b>Number format</b> <span class="muted">12.3M or 1.23e7</span></div><div class="chips">' +
       [['short', 'Short'], ['sci', 'Scientific']].map(function (q) { return '<button class="pick mini' + (S.set.fmt === q[0] ? ' on' : '') + '" data-act="setfmt" data-id="' + q[0] + '" aria-pressed="' + (S.set.fmt === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
+    h += '<button class="btn" data-act="help">How to play</button><button class="btn alt" data-act="tutreplay">Show all tips again</button>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
     h += '<button class="btn alt" data-act="savenow">Save now</button>';
     h += syncCard();
@@ -998,7 +1017,7 @@
   }
 
   function sigNow() {
-    return [S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
@@ -1015,7 +1034,7 @@
   function wideCols() {
     var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
     var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
-    var R = tab === 'stats' ? pStats() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
+    var R = tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
   }
   function keepFields() {            // typed text in the sync / import boxes survives a re-render
@@ -1044,13 +1063,14 @@
     } else {
       $('colL').innerHTML = ''; $('colM').innerHTML = ''; $('colR').innerHTML = '';
     }
-    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : pMore();
+    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore();
     if (!wide) p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
     $('modal-root').innerHTML = modalHtml();
     drawnN = -1;
     restoreFields(kept);
+    renderTip();
     if (fk) { var fe = document.querySelector('[data-f="' + fk + '"]'); if (fe) fe.focus({ preventScroll: true }); }
     refresh();
     lastSig = sigNow();
@@ -1102,6 +1122,11 @@
       case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
       case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
+      case 'help': tab = 'help'; window.scrollTo(0, 0); if (isWide()) $('colR').scrollTop = 0; break;
+      case 'tutok': S.tut.seen[id] = true; break;
+      case 'tutoff': S.set.tut = false; r = { msg: 'Tips off. Turn them back on in More.' }; break;
+      case 'settut': S.set.tut = !S.set.tut; break;
+      case 'tutreplay': S.tut.seen = {}; S.set.tut = true; r = { msg: 'Tips are on again.' }; break;
       case 'next':
         var nx = nextUp();
         if (nx) r = nx.kind === 'ring' ? E.buildRing(S) : nx.kind === 'micro' ? E.buyMicro(S, nx.id) : E.startProblem(S, nx.id);

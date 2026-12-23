@@ -22,6 +22,9 @@ Saves live in the browser on that device (upgrading never touches them). **More 
 - **Quality of life (v0.3.1).** Hold Build, Tune or a module button to keep buying (slow at first, then faster; stops on release, when you can not afford the next one, or if your finger slides off; Ring and Open Problem starts stay single tap). Buy x1 / x10 / Max for modules. "Tune all affordable" on the Deep tab (cheapest first, tune-ups only). Pin a goal with the star on a ring, tune-up or problem and Next up shows its ETA and progress. A quiet ready dot on the Deep tab. A haptic tick on a buy. Collapsible Solved and Tuned sections. "While you were away" also lists what you can now afford. Settings in More: haptics, hold speed, reduced scene, number format.
 - **Stats page** (More > Stats): time played, rings built, problems solved, rescues, expeditions, events answered. Read-only, built from existing state.
 
+## Tutorial (v0.3.9.3)
+Vik's tips show one at a time as things come up (`tutorial.js`). On for new players, off for saves from before it. More > Settings has the toggle, plus How to play and Show all tips again. A new feature should add its own tip there.
+
 ## Updating
 Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `GAME_VERSION` in `engine.js` each release so the phone picks the update up (it shows "Update ready, reload"). Saves are never touched by updates; if the save format changes, extend `migrate()` in `engine.js`.
 

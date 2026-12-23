@@ -249,3 +249,17 @@ body.nointro #intro { display: none; }
 .console .btn { margin-bottom: 0; }
 body.calm .dial .nd { transition: none; }
 @media (prefers-reduced-motion: reduce) { .dial .nd { transition: none; } }
+
+/* v0.3.9.3: tutorial tip card (never blocks the screen; the page gets extra room so nothing hides behind it) */
+#tip:empty { display: none; }
+#tip { position: fixed; left: 8px; right: 8px; bottom: calc(64px + var(--safe-b)); max-width: 460px; margin: 0 auto; z-index: 4; background: #1b1630; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.55); max-height: 45vh; overflow-y: auto; }
+#tip p { margin: 6px 0 8px; }
+.tiphead span { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-right: 8px; }
+.tipbtns { display: flex; gap: 8px; }
+body.hastip #panel { padding-bottom: calc(var(--tiph, 0px) + 12px); }
+body.hastip #toast { bottom: calc(76px + var(--tiph, 0px) + var(--safe-b)); }
+@media (min-width: 1000px) {
+  #tip { left: auto; right: 16px; bottom: 16px; width: 380px; margin: 0; }
+  body.hastip .col#colR { padding-bottom: calc(var(--tiph, 0px) + 28px); }
+  body.hastip #toast { bottom: 24px; }
+}

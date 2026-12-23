@@ -22,7 +22,7 @@ async def main():
                     if await g.locator('[data-act=ok]').count(): await g.click('[data-act=ok]'); await g.wait_for_timeout(300)
             await g.goto(f'http://localhost:{PORT}/index.html?nointro'); await g.wait_for_timeout(800)
             await g.evaluate(SETUP); await g.wait_for_timeout(700); await clear()
-            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.9.2')
+            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.9.3')
             # Faculty levels
             check(t + 'five repeat cards at level 1', await g.locator('.xplv').count() == 5)
             btn = g.locator('[data-act=xpstart][data-id=spin]')
