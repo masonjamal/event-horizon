@@ -188,6 +188,12 @@ body.nointro #intro { display: none; }
 #glow.plain { display: none; }
 @media (prefers-reduced-motion: reduce) { #glow { display: none; } #flash.go { animation: none; opacity: .85; transform: translateX(-50%); background: none; border: 0; color: var(--muted); } }
 
+/* v0.3.9.1 radio card: a short flicker while a new signal tunes in */
+.radio.debris .tag { color: #7ff0ff; } .radio.ring .tag { color: #d6ecff; } .radio.skirt .tag { color: #ff5d6c; }
+.radio.tuning { animation: ehtune 1.6s steps(12, end) 1; }
+@keyframes ehtune { 0% { opacity: .35; } 15% { opacity: 1; } 25% { opacity: .5; } 40% { opacity: .9; } 55% { opacity: .65; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .radio.tuning { animation: none; box-shadow: 0 0 14px rgba(127,240,255,.35); } }
+
 /* v0.3.7.1 scene zoom */
 #zbar { position: absolute; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: calc(100% - 78px); }
 #zbar button { font: inherit; font-size: 11px; line-height: 1; min-height: 26px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(10, 8, 22, .72); color: var(--muted); cursor: pointer; opacity: .72; }

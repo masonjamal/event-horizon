@@ -47,7 +47,7 @@ x.res.research = 0; ck('cannot start without resources', !E.xpCanStart(x, 'hawk'
 E.advance(x, dur3 - 5, mulberry(1)); ck('not finished early', x.xp.active.length === 1 && !x.xp.done.spin && !E.upgradeVisible(x, 'ergo'));
 E.advance(x, 10, mulberry(1));
 ck('finishes on time: result, unlock, diary', x.xp.done.spin && x.xp.active.length === 0 && E.upgradeVisible(x, 'ergo') && x.queue.some(q => q.id === 'xp_spin') && x.diary.some(d => /how fast i spin/.test(d.text)));
-ck('finished experiment cannot restart', !E.xpCanStart(x, 'spin').ok && !E.xpVisible(x, 'spin'));
+ck('finished experiment comes back as level 2 (v0.3.9.1), dearer than the first run', E.xpVisible(x, 'spin') && E.xpTier(x, 'spin') === 2 && E.xpCost(x, 'spin').research > E.XP.spin.cost.research);
 // runs while the app is closed
 let c = E.newState(); c.bld.lab = 4; c.res.research = 400; c.wall = 1e12; E.startExperiment(c, 'spin');
 const saved = E.serialize(c);                       // app closed here

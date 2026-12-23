@@ -162,6 +162,7 @@
       case 'hullkit': return E.hullKitCan(S).ok;
       case 'dec': return S.res.research >= E.decodeCost(S);
       case 'xp': return E.xpCanStart(S, p[1]).ok;
+      case 'siglisten': return !S.sig.cur && S.clock >= S.sig.listen;
       case 'ring': return E.canPay(S, E.ringCost(S.obs.rings));
       case 'micro': var mc = +p[1]; return mc < S.obs.rings && (S.obs.lv[mc] || 0) < E.microMax(S) && E.canPay(S, E.microCost(S, mc));
       case 'op': return E.opCanStart(S, p[1]).ok;
@@ -269,6 +270,9 @@
         var unknown = E.riskUnknown(S, sel.dest);
         var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel()));
         return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
+      case 'xpcost': return 'Run again \u00b7 ' + costStr(E.xpCost(S, p[1]));
+      case 'sigpay': return 'Pays +' + fmt(E.sigPay(S)) + ' research and counts for your streak.';
+      case 'sigcool': var sl = S.sig.listen - S.clock; return S.sig.cur ? 'Signal waiting' : sl > 0 ? 'Listen in \u00b7 ready in ' + fmtTime(sl) : 'Listen in';
       case 'xpt': var xa = E.xpRunning(S, p[1]); return xa ? fmtTime(xa.end - S.clock) + ' left' : '';
       case 'opt': return S.op.active ? fmtTime(S.op.active.end - S.clock) + ' left' : '';
       case 'ringb': return ringBonusText();
@@ -401,7 +405,7 @@
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
-      var badge = t[0] === 'trips' && S.strand.length ? '<span class="badge"></span>' : '';
+      var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur) ? '<span class="badge"></span>' : '';
       return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || (tab === 'stats' && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
   }
@@ -566,6 +570,24 @@
     if (ev.target.hasAttribute && ev.target.hasAttribute('data-lever')) pullLever(+ev.target.value);
   });
 
+  function bonusPct(v) { return '+' + (Math.round(v * 1000) / 10) + '%'; }
+  // v0.3.9.1: the radio card (signals on demand)
+  var sigShown = -1, sigShownAt = 0;
+  var SIG_FROM = { debris: 'Debris Field', ring: 'Photon Ring', skirt: 'The Skirt' };
+  function sigCard() {
+    if (!E.sigOpen(S)) return '';
+    var c = S.sig.cur, h = '';
+    if (c && sigShown !== c.n) { sigShown = c.n; sigShownAt = Date.now(); }
+    var tuning = c && Date.now() - sigShownAt < 1600;
+    h += '<div class="card radio' + (c ? ' ' + c.src : '') + (tuning ? ' tuning' : '') + '"><b>Radio</b>';
+    if (c) {
+      h += ' <span class="tag">' + SIG_FROM[c.src] + '</span><div class="log">' + esc(c.text) + '</div>';
+      h += dg && dg.sid === 0 && dg.idx === c.n ? pDecode() : '<button class="btn slim go" data-act="dgopen" data-id="0" data-i="' + c.n + '">Tune in</button>';
+      h += '<div class="muted small" data-bind="sigpay"></div>';
+    } else h += '<div class="muted small">Quiet for now. Signals turn up now and then, or go looking for one.</div>';
+    return h + '<button class="btn alt" data-act="siglisten" data-can="siglisten" data-bind="sigcool"></button></div>';
+  }
+
   function pExperiments() {
     if (!S.flags.xpIntro && !S.xp.active.length && !Object.keys(S.xp.done).length) return '';
     var h = '<h2>Faculty experiments</h2>', any = false;
@@ -574,8 +596,17 @@
       h += '<div class="card"><div class="row"><div><b>' + x.name + '</b><div class="muted small">Running. It keeps going while the app is closed.</div></div><div class="right small muted" data-bind="xpt:' + a.id + '"></div></div>' +
         '<div class="bar"><i data-bar="xp:' + a.id + '"></i></div><div class="muted small" style="margin-top:6px">Unlocks: ' + E.UPGRADES[x.unlock].name + '</div></div>';
     });
-    E.XP_IDS.filter(function (id) { return E.xpVisible(S, id); }).forEach(function (id) {
+    var open = E.XP_IDS.filter(function (id) { return E.xpVisible(S, id); });
+    open.sort(function (a, b) { return (S.xp.done[a] ? 1 : 0) - (S.xp.done[b] ? 1 : 0); });      // new experiments first
+    open.forEach(function (id) {
       var x = E.XP[id]; any = true;
+      if (S.xp.done[id]) {
+        var n = E.xpLv(S, id), k = E.XPL[id];
+        h += '<div class="card xplv"><b>' + x.name + '</b> <span class="tag">level ' + (n + 1) + '</span>' +
+          '<div class="small" style="margin-top:4px">Level ' + (n + 2) + ': ' + k.label + ' ' + bonusPct(E.xpBonusAt(id, n)) + ' \u2192 <b>' + bonusPct(E.xpBonusAt(id, n + 1)) + '</b> \u00b7 takes ' + fmtTime(E.xpDuration(S, id)) + '</div>' +
+          '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '" data-bind="xpcost:' + id + '"></button></div>';
+        return;
+      }
       h += '<div class="card"><b>' + x.name + '</b><div class="muted small">' + x.blurb + '</div>' +
         '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.xpDuration(S, id)) + ' \u00b7 unlocks <b>' + E.UPGRADES[x.unlock].name + '</b></div>' +
         '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costH(x.cost) + '</button></div>';
@@ -583,7 +614,7 @@
     var done = E.XP_IDS.filter(function (id) { return S.xp.done[id]; });
     if (!any && !done.length) h += '<div class="card muted small">Nothing to test yet.</div>';
     if (S.xp.active.length >= E.xpCap(S)) h += '<div class="muted small" style="margin:4px 2px">The Faculty can run ' + E.xpCap(S) + ' experiment' + (E.xpCap(S) > 1 ? 's' : '') + ' at a time' + (E.xpCap(S) < 2 ? ' (10 labs make room for a second)' : '') + '.</div>';
-    if (done.length) h += '<div class="muted small" style="margin:4px 2px">Finished: ' + done.map(function (id) { return E.XP[id].name; }).join(', ') + '</div>';
+    if (done.length) h += '<div class="muted small" style="margin:4px 2px">Repeats cost more and take longer each level; the bonus keeps growing, more slowly.</div>';
     return h;
   }
 
@@ -648,7 +679,7 @@
   function streakCard() {
     var k = E.STREAK;
     return '<div class="card streak"><b>Tune-in streak: ' + (S.op.streak || 0) + '</b><div class="small" data-bind="streak"></div>' +
-      '<div class="muted small">Each step is ' + pct(k.step) + ', up to ' + pct(k.step * k.top) + ' a log. A wrong tap resets it. Tune in on a stranded crew\u2019s radio logs.</div></div>';
+      '<div class="muted small">Each step is ' + pct(k.step) + ', up to ' + pct(k.step * k.top) + ' a log. A wrong tap resets it. Tune in on the radio (Trips tab) or a stranded crew\u2019s logs.</div></div>';
   }
   function reqNames(id) {
     var o = E.OP[id], a = o.req.map(function (x) { return E.OP[x].name; });
@@ -816,6 +847,7 @@
   }
   function dgCheck() {      // the log can vanish under the game (rescue, drift home, another save)
     if (!dg) return;
+    if (!dg.sid) { if (!S.sig.cur || S.sig.cur.n !== dg.idx) dgClose(); return; }
     var st = E.findStrand(S, dg.sid);
     if (!st || !st.logs[dg.idx] || st.logs[dg.idx].decoded) dgClose();
   }
@@ -859,6 +891,7 @@
       }
       h += '</div>';
     });
+    h += sigCard();
     // active expeditions
     if (S.expeds.length) {
       h += '<h2>Out now</h2>';
@@ -972,7 +1005,7 @@
       S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''),
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
-      S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, !!S.flags.xpIntro,
+      S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
       !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
   }
 
@@ -1053,6 +1086,7 @@
       case 'decode': r = E.decode(S, +id, +el.getAttribute('data-i')); break;
       case 'cats': r = E.petCats(S); break;
       case 'xpstart': r = E.startExperiment(S, id); break;
+      case 'siglisten': r = E.sigListen(S); break;
       case 'ring': r = E.buildRing(S); break;
       case 'micro': r = E.buyMicro(S, +id); break;
       case 'opstart': r = E.startProblem(S, id); break;

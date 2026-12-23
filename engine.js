@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9';
+  var GAME_VERSION = '0.3.9.1';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -172,6 +172,32 @@
               diary: 'you decoded the knocking. i will say only this: it was not me. i am almost sure.' }
   };
   var XP_IDS = ['spin', 'shadow', 'hawk', 'tidal', 'pulse'];
+  // v0.3.9.1: a finished experiment can be run again at higher levels. Each repeat costs more, takes longer and adds a small
+  // bonus on top of the upgrade it unlocked. Softcapped: bonus = cap x n / (n + XPL_HALF) for n finished repeats.
+  var XPL_HALF = 8, XPL_MAXDUR = 86400;
+  var XPL = {
+    spin:   { cap: 0.5,  label: 'all energy' },
+    shadow: { cap: 0.5,  label: 'research' },
+    hawk:   { cap: 0.25, label: 'less hull stress' },
+    tidal:  { cap: 0.5,  label: 'supplies' },
+    pulse:  { cap: 0.5,  label: 'research from Skirt trips' }
+  };
+
+  // ---------- v0.3.9.1: signals on demand ----------
+  // One signal waits at a time. They turn up on their own now and then; "Listen in" pulls one early, on a cooldown.
+  // Tuning in pays a little research (less than a trip) and counts toward the tune-in streak.
+  var SIG = { every: [900, 1500], cool: 600, mins: 0.3, min: 8 };
+  var SIG_TEXT = {
+    debris: ['An old beacon in the wreckage, still counting. It has reached a very large number.',
+             'A scrap of crew radio from some other station: "...left the kettle on..."',
+             'Something metal is ticking as it turns. The Faculty says thermal stress. Pip says Morse.'],
+    ring:   ['Your own call sign, one orbit old. Light went all the way around and came back.',
+             'A clean tone from the photon ring. The Faculty asks for quiet and does not get it.',
+             'Two copies of the same pulse, a breath apart. One took the long way.'],
+    skirt:  ['Slow, red, patient. It repeats the station name with one letter different.',
+             'Knocking from the edge. Horizon says it cannot be knocking.',
+             'A voice stretched so long it takes a minute to say "hello".']
+  };
 
   // ---------- Random events: data ----------
   // Rules that keep them safe: events only fire during live play (never while the app is closed), only when things are calm,
@@ -348,7 +374,8 @@
       cats: { pets: 0 },
       meta: { runs: 0, echoes: [] },    // hooks for prestige (Nix) and echoes later
       ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
-      xp: { active: [], done: {} },     // Faculty experiments
+      xp: { active: [], done: {}, lv: {} },     // Faculty experiments (lv = v0.3.9.1 repeat levels finished)
+      sig: { cur: null, next: 0, listen: 0, n: 0 },   // v0.3.9.1 signals on demand
       obs: { rings: 0, lv: [] },        // Ring Observatory: tiers built, micro level of each
       op: { solved: {}, active: null, frontier: 0 },  // Open Problems
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
@@ -410,15 +437,15 @@
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
     var rg = ringMults(s), pa = 1 + perk(s, 'all');
-    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * relicMult(s, 'energy') * rg.energy * (1 + perk(s, 'energy')) * pa;
-    var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
-    var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
+    var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * (1 + xpBonus(s, 'spin')) * relicMult(s, 'energy') * rg.energy * (1 + perk(s, 'energy')) * pa;
+    var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * (1 + xpBonus(s, 'shadow')) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
+    var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * (1 + xpBonus(s, 'tidal')) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
     var pf = partFx(s), all = 1 + wsBonus(s, 'core');
     em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy');
     rm *= (1 + wsBonus(s, 'lens')) * all * (1 + pf.add.research) * ocMult(s, 'research');
     sm *= all * (1 + pf.add.supplies) * (1 + pf.bad.supplies) * ocMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
-    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress);
+    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 - xpBonus(s, 'hawk')) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress);
     if (s.oc.sys && s.oc.heat > 100) drain += OC.drain * (s.oc.heat - 100) / (OC.max - 100);      // pushing past the limit
     var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair')) * (1 + pf.add.repair);
     return {
@@ -572,7 +599,7 @@
   }
   function decodeCost(s) { return minutesOf(s, 'research', DECODE.mins, DECODE.min); }
   function decodeSeq(s, strandId, idx) {      // same log, same sequence, so a retry is the same tune; later logs are longer
-    var len = idx < 2 ? 3 : idx < 5 ? 4 : 5, out = [], x = (strandId * 7919 + idx * 104729 + 12345) >>> 0;
+    var len = !strandId ? 3 + idx % 3 : idx < 2 ? 3 : idx < 5 ? 4 : 5, out = [], x = (strandId * 7919 + idx * 104729 + 12345) >>> 0;   // strandId 0 = a passing signal
     while (out.length < len) {
       x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
       out.push((x >>> 16) % DECODE.pads);
@@ -580,16 +607,51 @@
     return out;
   }
   function decodePlay(s, strandId, idx, taps) {
-    var st = findStrand(s, strandId);
-    if (!st || !st.logs[idx]) return no('No such log.');
-    if (st.logs[idx].decoded) return no('Already decoded.');
-    var log = st.logs[idx];
+    var st = strandId ? findStrand(s, strandId) : null;
+    var log = strandId ? st && st.logs[idx] : s.sig.cur && s.sig.cur.n === idx ? s.sig.cur : null;
+    if (!log) return no('No such log.');
+    if (log.decoded) return no('Already decoded.');
     if (String(taps) !== String(decodeSeq(s, strandId, idx))) { log.missed = true; s.op.streak = 0; return no('Static. Try again.'); }
     log.decoded = true;
-    if (log.missed) return ok('Signal clear.');
+    var paid = '';
+    if (!strandId) {
+      var pay_ = sigPay(s);
+      gain(s, 'research', pay_); paid = ' +' + pay_ + ' research.';
+      s.sig.cur = null;
+    }
+    if (log.missed) return ok('Signal clear.' + paid);
     s.op.streak = (s.op.streak || 0) + 1;
     var cut = streakCut(s), mins = Math.round(cut / 60);
-    return ok('Signal clear. Streak ' + s.op.streak + (cut ? '. The Faculty gains ' + (mins >= 1 ? mins + ' min' : Math.round(cut) + 's') + '.' : '.'));
+    return ok('Signal clear.' + paid + ' Streak ' + s.op.streak + (cut ? '. The Faculty gains ' + (mins >= 1 ? mins + ' min' : Math.round(cut) + 's') + '.' : '.'));
+  }
+
+  function sigOpen(s) { return !!s.bayBuilt; }
+  function sigPay(s) { return minutesOf(s, 'research', SIG.mins, SIG.min); }
+  function sigArrive(s) {
+    var from = DEST_IDS.filter(function (id) { return destUnlocked(s, id); }), n = s.sig.n;
+    var src = from[(n * 5 + 1) % from.length] || 'debris';
+    s.sig.cur = { n: n, src: src, text: SIG_TEXT[src][n % SIG_TEXT[src].length] };
+    s.sig.n = n + 1;
+  }
+  function sigListen(s) {
+    if (!sigOpen(s)) return no('No antenna yet.');
+    if (s.sig.cur) return no('A signal is already waiting.');
+    if (s.clock < s.sig.listen) return no('The antenna is still settling.');
+    sigArrive(s); s.sig.listen = s.clock + SIG.cool; s.sig.next = 0;
+    return ok('Signal found. Tune in.');
+  }
+  function sigTick(s) {       // one waits at a time, so time away never stacks them up. Its own spacing, so it never shifts other dice rolls.
+    if (!sigOpen(s) || s.sig.cur) return;
+    if (!s.sig.next) { s.sig.next = s.clock + SIG.every[0] + (s.sig.n * 7919 + 137) % (SIG.every[1] - SIG.every[0]); return; }
+    if (s.clock >= s.sig.next) { sigArrive(s); s.sig.next = 0; }
+  }
+  function migrateSig(s) {      // v0.3.9.1: new field, no schema bump; junk is repaired
+    var g = s.sig && typeof s.sig === 'object' && !Array.isArray(s.sig) ? s.sig : {};
+    function num(v) { return v > 0 && isFinite(v) ? v : 0; }
+    var c = g.cur, n = Math.floor(num(g.n));
+    if (!c || typeof c !== 'object' || !SIG_TEXT[c.src] || !(c.n >= 0 && c.n % 1 === 0)) c = null;
+    else c = { n: c.n, src: c.src, text: String(c.text || SIG_TEXT[c.src][0]), missed: c.missed === true };
+    s.sig = { cur: c, next: num(g.next), listen: Math.min(num(g.listen), s.clock + SIG.cool), n: n };
   }
 
   // ---------- actions ----------
@@ -788,7 +850,7 @@
     if (exo && mm > 1) exo = Math.round(exo * mm);
     var scr = d.lootScrap ? Math.round(rint(rng, d.lootScrap[0], d.lootScrap[1]) * loot * mult * mm) : 0;
     var lns = d.lootLens ? Math.round(rint(rng, d.lootLens[0], d.lootLens[1]) * loot * mult * mm) : 0;
-    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult) : 0;
+    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult * (e.dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1)) : 0;
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     if (scr) gain(s, 'scrap', scr); if (lns) gain(s, 'lens', lns);
     var parts = [];
@@ -833,6 +895,7 @@
   function tripLoot(s, dest, lead, gear) {
     var d = DESTS[dest], loot = lead && CREW[lead] ? CREW[lead].loot : 1, mods = [], pe = perk(s, 'lootExotic');
     var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear), k = payScale(s, dest);
+    var pm = dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1;
     function matOf(r) { return r ? [Math.round(r[0] * loot * mm), Math.round(r[1] * loot * mm)] : null; }
     function exoOf(x) {
       var v = Math.round(x * loot);
@@ -843,7 +906,7 @@
     }
     var out = {
       sup: [Math.round(d.lootSupplies[0] * k.supplies * loot), Math.round(d.lootSupplies[1] * k.supplies * loot)],
-      exo: null, res: d.lootResearch[1] > 0 ? [Math.round(d.lootResearch[0] * k.research), Math.round(d.lootResearch[1] * k.research)] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
+      exo: null, res: d.lootResearch[1] > 0 ? [Math.round(d.lootResearch[0] * k.research * pm), Math.round(d.lootResearch[1] * k.research * pm)] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
     };
     if (d.lootExotic[1] > 0) {
       var ch = d.lootExotic[2], lo = exoOf(d.lootExotic[0]), hi = exoOf(d.lootExotic[1]);
@@ -852,6 +915,7 @@
     }
     if (lead && loot !== 1) mods.push(CREW[lead].name + ' \u00d7' + loot + ' loot');
     if (skirtMap) mods.push('Skirt Charts \u00d71.5 Strangelets');
+    if (pm > 1) mods.push('Skirt research +' + pctText(pm - 1));
     if (pe) mods.push('Strangelet loot +' + Math.round(pe * 100) + '%');
     if (mm > 1) mods.push('Materials +' + Math.round((mm - 1) * 100) + '%');
     return out;
@@ -1047,23 +1111,40 @@
     }
     return false;
   }
-  function xpVisible(s, id) { return !s.xp.done[id] && !xpRunning(s, id) && xpReqMet(s, id); }
+  function pctText(v) { return (Math.round(v * 1000) / 10) + '%'; }
+  function xpLv(s, id) { return (s.xp.lv && s.xp.lv[id]) || 0; }
+  function xpBonusAt(id, n) { return XPL[id].cap * n / (n + XPL_HALF); }
+  function xpBonus(s, id) { return xpBonusAt(id, xpLv(s, id)); }
+  // the level the next (or running) run would reach: 1 = first time
+  function xpTier(s, id) { return s.xp.done[id] ? xpLv(s, id) + 2 : 1; }
+  function xpCost(s, id) {
+    var base = XP[id].cost, t = xpTier(s, id) - 1;
+    if (!t) return base;
+    var c = { research: big(Math.max(base.research * Math.pow(2, t), minutesOf(s, 'research', 2 + t))) };
+    if (base.supplies) c.supplies = big(Math.max(base.supplies * Math.pow(2, t), minutesOf(s, 'supplies', 1)));
+    if (base.exotic) c.exotic = base.exotic + 2 * t;
+    return c;
+  }
+  function xpBaseDur(s, id) {
+    var t = xpTier(s, id) - 1;
+    return t ? Math.min(XPL_MAXDUR, Math.round(XP[id].dur * 2 * Math.pow(1.5, t - 1))) : XP[id].dur;
+  }
+  function xpVisible(s, id) { return !xpRunning(s, id) && (!!s.xp.done[id] || xpReqMet(s, id)); }
   function xpCap(s) { return 1 + (s.bld.lab >= 10 ? 1 : 0); }
-  function xpDuration(s, id) { return Math.max(60, Math.round(XP[id].dur / (1 + 0.04 * Math.min(12, s.bld.lab) + perk(s, 'timers')))); }
+  function xpDuration(s, id) { return Math.max(60, Math.round(xpBaseDur(s, id) / (1 + 0.04 * Math.min(12, s.bld.lab) + perk(s, 'timers')))); }
   function xpCanStart(s, id) {
     var x = XP[id];
     if (!x) return no('Unknown experiment.');
-    if (s.xp.done[id]) return no('Already finished.');
     if (xpRunning(s, id)) return no('Already running.');
-    if (!xpReqMet(s, id)) return no('Not available yet.');
+    if (!s.xp.done[id] && !xpReqMet(s, id)) return no('Not available yet.');
     if (s.xp.active.length >= xpCap(s)) return no('The Faculty is already busy.');
-    if (!canPay(s, x.cost)) return no('Not enough resources.');
+    if (!canPay(s, xpCost(s, id))) return no('Not enough resources.');
     return ok();
   }
   function startExperiment(s, id) {
     var c = xpCanStart(s, id);
     if (!c.ok) return c;
-    pay(s, XP[id].cost);
+    pay(s, xpCost(s, id));
     s.xp.active.push({ id: id, start: s.clock, end: s.clock + xpDuration(s, id) });
     if (!s.flags.firstExperiment) { s.flags.firstExperiment = true; diary(s, 'the faculty has started running experiments on me. they call it science. i call it being looked at, patiently, for hours.'); }
     return ok(XP[id].name + ' started.');
@@ -1075,6 +1156,11 @@
       if (s.clock < a.end) continue;
       s.xp.active.splice(i, 1);
       var x = XP[a.id];
+      if (s.xp.done[a.id]) {        // a repeat: a quiet note, nothing to click
+        s.xp.lv[a.id] = xpLv(s, a.id) + 1;
+        diary(s, 'The Faculty ran ' + x.name + ' again, to level ' + (s.xp.lv[a.id] + 1) + '. +' + pctText(xpBonus(s, a.id)) + ' ' + XPL[a.id].label + ' from repeats.', true, 'faculty');
+        continue;
+      }
       s.xp.done[a.id] = true;
       event(s, 'xp_' + a.id, 'The Faculty: ' + x.name, x.result + '\n\nNew idea on the Faculty board: ' + UPGRADES[x.unlock].name + '.');
       diary(s, x.diary);
@@ -1536,10 +1622,13 @@
     var done = {};
     if (s.xp.done && typeof s.xp.done === 'object') for (var k in s.xp.done) if (XP[k] && s.xp.done[k]) done[k] = true;
     s.xp.done = done;
+    var lv = {}, ol = s.xp.lv && typeof s.xp.lv === 'object' ? s.xp.lv : {};
+    XP_IDS.forEach(function (id) { if (done[id] && ol[id] >= 1 && isFinite(ol[id])) lv[id] = Math.min(999, Math.floor(ol[id])); });
+    s.xp.lv = lv;
     var seen = {};
     s.xp.active = (Array.isArray(s.xp.active) ? s.xp.active : []).filter(function (a) {
-      if (!a || !XP[a.id] || done[a.id] || seen[a.id] || !isFinite(a.start) || !isFinite(a.end)) return false;
-      seen[a.id] = true; a.end = Math.min(a.end, a.start + XP[a.id].dur); return true;
+      if (!a || !XP[a.id] || seen[a.id] || !isFinite(a.start) || !isFinite(a.end)) return false;
+      seen[a.id] = true; a.end = Math.min(a.end, a.start + xpBaseDur(s, a.id)); return true;
     });
   }
 
@@ -1622,6 +1711,7 @@
     autoTick(s, live !== false);
     xpTick(s);
     opTick(s);
+    sigTick(s);
     eventTick(s, h, rng, live !== false);
     triggers(s);
   }
@@ -1688,6 +1778,7 @@
     migrateV4(s, o);
     migrateV5(s, o);
     migrateAuto(s);
+    migrateSig(s);
     sanitize(s);
     return s;
   }
@@ -1741,7 +1832,7 @@
     deepOpen: deepOpen, buildRing: buildRing, buyMicro: buyMicro,
     buyQty: buyQty, buildingCostN: buildingCostN, maxBuyable: maxBuyable, qtyOf: qtyOf, tuneAll: tuneAll, deepReady: deepReady, pinGoal: pinGoal, setPin: setPin, affordNow: affordNow, defaultSettings: defaultSettings,
     perk: perk, opCost: opCost, opDuration: opDuration, opStatus: opStatus, opClosedBy: opClosedBy, opCanStart: opCanStart, startProblem: startProblem, opProgress: opProgress, opSolvedCount: opSolvedCount,
-    startExperiment: startExperiment, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
+    startExperiment: startExperiment, SIG: SIG, sigOpen: sigOpen, sigPay: sigPay, sigListen: sigListen, XPL: XPL, xpLv: xpLv, xpTier: xpTier, xpCost: xpCost, xpBonus: xpBonus, xpBonusAt: xpBonusAt, xpBaseDur: xpBaseDur, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EH = API;

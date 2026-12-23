@@ -52,6 +52,7 @@
     var timer = 0, running = false, lastTs = 0, lastTouch = performance.now(), slow = false, avg = 0;
     var ang = 0.9, hot = 0;
     var stats = { frames: 0, ms: 0, maxMs: 0, interval: 0 };
+    var SIG_RGB = { debris: '127,240,255', ring: '214,236,255', skirt: '255,93,108' }, sigSeen = null, sigAt = 0;
     var trails = {}, dots = {}, sparks = [], pops = [], seen = null, win = { x: 0, y: 0, w: 0, h: 0 };
     var clockRef = { clock: -1, at: 0 };
     var seenRings = -1, seenLv = [], ringPops = [], beadT = 0;
@@ -378,6 +379,20 @@
       seen = cnt;
 
       drawStation(c, ts, sx, sy, behind, S);
+      // v0.3.9.1: a signal reaching the antenna (tinted by where it came from; the Skirt's is stretched)
+      var sigc = S.sig && S.sig.cur, sn2 = S.sig ? S.sig.n : 0;
+      if (sigSeen !== null && sigc && sn2 > sigSeen) sigAt = ts;
+      sigSeen = sn2;
+      if (sigc && sigAt && ts - sigAt < 2000) {
+        var srgb = SIG_RGB[sigc.src] || SIG_RGB.debris, wx = sigc.src === 'skirt' ? 1.7 : 1;
+        if (reduce) { c.fillStyle = 'rgba(' + srgb + ',0.22)'; c.beginPath(); c.arc(sx, sy, 14, 0, TAU); c.fill(); }
+        else for (var q = 0; q < 3; q++) {
+          var u = (ts - sigAt - q * 320) / 1300;
+          if (u <= 0 || u >= 1) continue;
+          c.strokeStyle = 'rgba(' + srgb + ',' + (0.6 * (1 - u)).toFixed(2) + ')'; c.lineWidth = 1.2;
+          c.beginPath(); c.ellipse(sx, sy, (6 + 46 * u) * wx, 6 + 46 * u, 0, 0, TAU); c.stroke();
+        }
+      }
       if (wide) {                                                   // time-dilation readout next to the station (text rebuilt only when the orbit changes)
         if (dilFor !== rr) { dilFor = rr; var dd = E.dilation(rr); dilTxt = 'dilation \u00d7' + dd.toFixed(dd < 10 ? 2 : 1); }
         var pxs = (sx - vx) * z + W / 2, pys = (sy - vy) * z + H / 2;
