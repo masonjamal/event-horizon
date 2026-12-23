@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.3d';
+  var GAME_VERSION = '0.3.9.3e';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -800,6 +800,47 @@
     plans[rail] = plan;
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
+  }
+
+  // ---------- v0.3.9.3e: the launch switch sends every free rail at once, each with its own saved trip, lead and kits ----------
+  // A hand launch, so Repeat's reserve, hull and tired limits do not apply. railRows says what each free rail would do without doing it.
+  function railRows(s) {
+    var rows = [], left = {}, k, i;
+    if (!s.bayBuilt) return rows;
+    for (k in s.res) left[k] = s.res[k];
+    for (i = 0; i < bayCap(s); i++) {
+      if (railBusy(s, i)) continue;
+      var p = s.auto.plans[i] || null, why = '', cost = null;
+      if (rows.filter(function (r) { return r.ok; }).length >= bayCap(s) - activeCount(s)) break;
+      if (!p) why = 'no saved trip yet';
+      else if (!crewHome(s, p.lead)) why = CREW[p.lead].name + (s.crew[p.lead].status === 'stranded' ? ' is stranded' : ' is not home');
+      else if (!destUnlocked(s, p.dest)) why = DESTS[p.dest].name + ' is locked';
+      else {
+        cost = addCost(launchCost(s, p.dest, p.lead), gearCost(p.gear, s));
+        var short = Object.keys(cost).filter(function (c) { return cost[c] > 0 && !(left[c] >= cost[c]); });
+        if (short.length) why = 'not enough ' + short.map(function (c) { return c === 'exotic' ? 'Strangelets' : c === 'lens' ? 'Lens glass' : c === 'scrap' ? 'Scrap' : c; }).join(' or ');
+        else for (k in cost) left[k] -= cost[k];
+      }
+      rows.push({ rail: i, plan: p, ok: !why, why: why });
+    }
+    return rows;
+  }
+  function launchAll(s) {
+    if (!s.bayBuilt) return no('No launch bay.');
+    if (!hasPlan(s)) return no('Launch a trip from Trips once first.');
+    var rows = railRows(s), sent = [], skipped = [];
+    if (!rows.length) return no('Every launch rail is busy.');
+    rows.forEach(function (w) {
+      var why = w.why;
+      if (w.ok) {
+        var r = launch(s, w.plan.dest, w.plan.lead, w.plan.gear, w.rail);
+        if (r.ok) { sent.push(CREW[w.plan.lead].name); return; }
+        why = r.msg;
+      }
+      skipped.push('Rail ' + (w.rail + 1) + ': ' + why);
+    });
+    var msg = (sent.length ? 'Launched ' + sent.join(', ') + '.' : 'Nothing launched.') + (skipped.length ? ' Skipped. ' + skipped.join('. ') + '.' : '');
+    return { ok: sent.length > 0, msg: msg, sent: sent, skipped: skipped };
   }
 
   // ---------- v0.3.8.4: Repeat last trip ----------
@@ -1931,7 +1972,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, RAIL: RAIL, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
+    launch: launch, launchAll: launchAll, railRows: railRows, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,

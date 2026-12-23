@@ -244,6 +244,10 @@ body.nointro #intro { display: none; }
 .console input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 36px; margin-top: -12px; border-radius: 9px; background: var(--accent); border: 2px solid #2a1c0a; }
 .console input[type=range]::-moz-range-thumb { width: 30px; height: 36px; border-radius: 9px; background: var(--accent); border: 2px solid #2a1c0a; }
 .console input[type=range]:disabled { opacity: .4; cursor: default; }
+.console .slide { display: flow-root; touch-action: pan-y; }
+@media (pointer: coarse) { .console .slide input[type=range] { pointer-events: none; } }
+.swplan { white-space: pre-line; margin-top: 4px; }
+.swmsg { margin-top: 6px; }
 .marks { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .orow { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .console .btn { margin-bottom: 0; }
@@ -270,7 +274,7 @@ body.hastip #toast { bottom: calc(76px + var(--tiph, 0px) + var(--safe-b)); }
 .addons .cgrid { align-items: start; }
 .addons .btn.cbtn, .csw { width: 100%; min-height: 48px; margin: 0; }
 .addons button, .tuner { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.addons .holdr { touch-action: none; }
+.addons .holdr { touch-action: manipulation; }
 .holdr.held { border-color: var(--good, #81c784); box-shadow: 0 0 12px rgba(129,199,132,.5); }
 .addons .bar { margin: 6px 0 4px; } .bar.sig i { background: var(--accent2); }
 .csw { display: flex; align-items: center; justify-content: center; gap: 8px; }

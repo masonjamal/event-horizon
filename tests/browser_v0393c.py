@@ -62,6 +62,7 @@ async def main():
             await tap('[data-act=diallock]'); check(t + 'dial locks the signal', await S('sig.cur') is None)
             # launch switch
             check(t + 'switch is locked under the cover', await g.locator('[data-act=fire]').is_disabled())
+            await g.evaluate("__EH.S.expeds=[];__EH.S.crew.pip.status='ready';__EH.S.auto.plans=[{dest:'debris',lead:'pip',gear:{}}]"); await g.wait_for_timeout(600)
             n = await g.evaluate("__EH.S.expeds.length"); await tap('[data-act=cover]'); await tap('[data-act=fire]')
             check(t + 'cover then launch', await g.evaluate("__EH.S.expeds.length") == n + 1)
             check(t + 'cover closes again', await g.locator('[data-act=fire]').is_disabled())

@@ -34,7 +34,7 @@
     { id: 'workshop', title: 'Workshop open', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstWorkshop; },
       text: 'Trip salvage buys Workshop levels (Station tab). Each level lets you pick one of three parts. Three with the same tag give a set bonus.' },
     { id: 'console2', title: 'New Console controls', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.con.used; },
-      text: 'On the Console: hold to repair, flip the cover to launch, turn the radio dial, ask the intercom, and more. Tap "What do these do?" there, or hover with your pen.' },
+      text: 'On the Console: hold to repair, flip the cover and launch every free rail at once, turn the radio dial, ask the intercom, and more. Tap "What do these do?" there, or hover with your pen.' },
     { id: 'experiment', title: 'Experiments', when: function (s) { return !!s.flags.xpIntro; }, done: function (s) { return !!s.flags.firstExperiment; },
       text: 'On the Station tab. They take real time, run while the app is closed, and each unlocks a bigger upgrade.' },
     { id: 'repeat', title: 'Skip the clicking', when: function (s) { return !!s.flags.firstLaunch && s.trips.debris + s.trips.ring + s.trips.skirt >= 3; }, done: function (s) { return s.auto.on; },
@@ -64,7 +64,7 @@
     ];
     if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules.']);
     if (s.strand.length || s.flags.firstStrand) g.push(['Rescues', 'A stranded crew member needs a rescuer. Tuning in their radio logs lowers the risk. If nobody goes, they drift home in the end.']);
-    if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, launches, radio and crew comfort.']);
+    if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, radio and crew comfort, and a launch switch that sends every free rail on its last trip.']);
     if (s.flags.xpIntro) g.push(['Experiments', 'Timed projects on the Station tab. Each unlocks a bigger upgrade.']);
     if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems are permanent progress. Pin one with the star to see how long until you can afford it.']);
     return g;

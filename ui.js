@@ -166,7 +166,7 @@
       case 'vent': return (!!S.oc.sys || S.oc.heat > 0) && !(S.oc.vent && !S.oc.sys);
       case 'ping': return S.clock >= S.con.ping;
       case 'diallock': return E.dialLocked(S, dialV);
-      case 'fire': return coverAt > Date.now() && can('launch');
+      case 'fire': return coverAt > Date.now();      // always pressable with the cover up, so a skipped rail can say why
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
       case 'launch': return !!sel.lead && E.crewHome(S, sel.lead) && E.destUnlocked(S, sel.dest) && S.expeds.length < E.bayCap(S) &&
@@ -203,6 +203,17 @@
   function planText(p) {
     var g = E.GEAR_IDS.filter(function (id) { return p.gear[id]; }).map(function (id) { return E.GEAR[id].name; });
     return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '') + (p.gear.raw ? ', raw' : '');
+  }
+  // v0.3.9.3e: one line per free rail under the launch switch, then what the last flip did
+  function switchText() {
+    if (!S.bayBuilt) return 'Build the Launch Bay first.';
+    if (!E.hasPlan(S)) return 'Launch a trip from Trips once first.';
+    var rows = E.railRows(S);
+    if (!rows.length) return 'Every rail is busy.';
+    return rows.map(function (w) {
+      var p = w.plan;
+      return 'Rail ' + (w.rail + 1) + ': ' + (p ? planText(p) : '') + (w.ok ? ' \u00b7 ' + (E.riskUnknown(S, p.dest) ? 'risk ??' : riskText(E.tripRisk(S, p.dest, p.lead, p.gear))) : (p ? ' \u00b7 skip: ' : '') + w.why);
+    }).join('\n');
   }
   function stopText(why) {
     if (why === 'hull') return 'the hull is low.';
@@ -248,7 +259,7 @@
       case 'vent': return S.oc.vent ? 'Venting: heat ' + Math.ceil(S.oc.heat) : S.oc.sys ? 'Stops and cools' : S.oc.heat > 0 ? 'Heat ' + Math.ceil(S.oc.heat) : 'Cold';
       case 'ping': return S.clock < S.con.ping ? 'Sonar ' + fmtTime(S.con.ping - S.clock) : 'Sonar ping';
       case 'dial': return !S.sig.cur ? 'Only static. Try the sonar, or wait for one.' : E.dialLocked(S, dialV) ? 'Locked. Press Lock on.' : E.dialStrength(S, dialV) > 0 ? 'Getting warmer\u2026' : 'A signal is out there. Turn the dial.';
-      case 'swplan': return !sel.lead ? 'No crew at home.' : E.CREW[sel.lead].name + ' \u2192 ' + E.DESTS[sel.dest].name + ' \u00b7 ' + (E.riskUnknown(S, sel.dest) ? 'risk ??' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel())));
+      case 'swplan': return switchText();
       case 'oct':
         if (S.oc.sys) return 'Boosting ' + S.oc.sys + ' \u00d7' + (S.oc.heat > 100 ? E.OC.pushBoost : E.OC.boost) + ' \u00b7 heat ' + Math.floor(S.oc.heat) + (S.oc.heat > 100 ? ' \u00b7 breach at ' + E.OC.max : '') +
           (!S.oc.push ? ' \u00b7 stops in ' + fmtTime(E.ocLeft(S)) : ' \u00b7 push armed');
@@ -523,11 +534,11 @@
     h += '<div class="chips" role="group" aria-label="System to overclock">' + E.OC_SYS.map(function (k) {
       return '<button class="pick mini' + (sys === k ? ' on' : '') + '" data-act="ocsys" data-id="' + k + '" data-f="oc-' + k + '" aria-pressed="' + (sys === k) + '"' + (on ? ' disabled' : '') + '>' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>';
     }).join('') + '</div>';
-    h += '<input type="range" class="lever" min="0" max="2" step="1" value="' + pos + '" data-lever data-f="lever" data-can="lever" aria-label="Overclock lever" aria-valuetext="' + ['Off', 'On', 'Push past the limit'][pos] + '">' +
+    h += '<span class="slide"><input type="range" class="lever" min="0" max="2" step="1" value="' + pos + '" data-lever data-f="lever" data-can="lever" aria-label="Overclock lever" aria-valuetext="' + ['Off', 'On', 'Push past the limit'][pos] + '"></span>' +
       '<div class="marks small muted" aria-hidden="true"><span>Off</span><span>On</span><span>Push</span></div>' +
       (S.oc.push ? '<div class="small" style="color:var(--warn);margin-top:4px">Past 100 heat: \u00d72, rising hull stress, and a breach at 150.</div>' : '');
     h += '<div class="orow">' + dial('stress', 0.5) + '<div><b class="small">Orbit</b> <span class="small muted">hull stress needle</span><div class="small" data-bind="opre"></div></div></div>' +
-      '<input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer">' +
+      '<span class="slide"><input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer"></span>' +
       '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
       '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button>';
     return h + pAddons() + '</div>';
@@ -539,11 +550,11 @@
     repair: 'Hold to patch the hull with supplies. S Pen: press harder to go faster.',
     vent: 'Stops the overclock and cools it 3 times faster.', ping: 'Finds a little scrap, or a signal. Recharges in 15 minutes.',
     night: 'Tired crew recover faster. Energy -4%.', alert: 'Trips launched while on: risk -4 points, loot -8%.',
-    cover: 'Lift the safety cover first.', fire: 'Launches the trip picked on the Trips tab.',
+    cover: 'Lift the safety cover first.', fire: 'One flip sends every free rail, each with its last trip, lead and kits. A rail that cannot go is skipped and says why.',
     dial: 'Turn until the signal is strongest, then lock on. Pays research. Only the colour game builds your streak.',
     intercom: 'Asks the crew for the most useful next move.', cat: 'A button for the cats. It does nothing.'
   };
-  var coverAt = 0, coverT = 0, dialV = 50, dialWas = false, icom = null, catN = 0, conHelp = false;
+  var coverAt = 0, coverT = 0, dialV = 50, dialWas = false, icom = null, catN = 0, conHelp = false, swMsg = '', swT = 0;
   var CAT = ['Nothing happens.', 'Still nothing.', 'Nami approves. Nothing happens.', 'Jinx was not consulted. Nothing happens.'];
   function helpLine(k) { return conHelp ? '<div class="chelp small muted">' + HELP[k] + '</div>' : ''; }
   function sw(k, label, on) {
@@ -562,11 +573,11 @@
       '<div><button type="button" class="btn alt cbtn" data-act="vent" data-f="vent" data-can="vent" data-help="vent">Vent valve</button><div class="small" data-bind="vent"></div>' + helpLine('vent') + '</div>' +
       sw('night', 'Night lights', S.con.night) + sw('alert', 'Red alert', S.con.alert) + '</div>';
     h += '<div class="csec"><b class="small">Radio dial</b><div class="bar sig"><i data-bar="dial"></i></div>' +
-      '<input type="range" class="tuner" min="0" max="100" step="1" value="' + dialV + '" data-dial data-f="dial" data-help="dial" aria-label="Radio tuning dial">' +
+      '<span class="slide"><input type="range" class="tuner" min="0" max="100" step="1" value="' + dialV + '" data-dial data-f="dial" data-help="dial" aria-label="Radio tuning dial"></span>' +
       '<div class="small" data-bind="dial"></div><button type="button" class="btn alt cbtn" data-act="diallock" data-f="diallock" data-can="diallock" data-help="dial">Lock on</button>' + helpLine('dial') + '</div>';
-    h += '<div class="csec"><b class="small">Launch switch</b> <span class="small muted" data-bind="swplan"></span><div class="lswitch">' +
+    h += '<div class="csec"><b class="small">Launch switch</b> <span class="small muted">all free rails</span><div class="small muted swplan" data-bind="swplan"></div><div class="lswitch">' +
       '<button type="button" class="cover' + (open ? ' open' : '') + '" data-act="cover" data-f="cover" data-help="cover" aria-pressed="' + open + '">' + (open ? 'Cover up' : 'Safety cover') + '</button>' +
-      '<button type="button" class="fire" data-act="fire" data-f="fire" data-can="fire" data-help="fire">LAUNCH</button></div>' + helpLine('cover') + helpLine('fire') + '</div>';
+      '<button type="button" class="fire" data-act="fire" data-f="fire" data-can="fire" data-help="fire">LAUNCH</button></div>' + (swMsg ? '<div class="small swmsg" role="status">' + esc(swMsg) + '</div>' : '') + helpLine('cover') + helpLine('fire') + '</div>';
     h += '<div class="csec"><div class="cgrid">' +
       '<div><button type="button" class="btn alt cbtn" data-act="ping" data-f="ping" data-can="ping" data-help="ping" data-bind="ping"></button>' + helpLine('ping') + '</div>' +
       '<div><button type="button" class="btn alt cbtn" data-act="intercom" data-f="intercom" data-help="intercom">Intercom</button>' + helpLine('intercom') + '</div></div>' +
@@ -576,6 +587,76 @@
       (conHelp ? '<div class="small muted chelp"><b>Crank:</b> ' + HELP.crank + '<br><b>Lever:</b> ' + HELP.lever + '<br><b>Orbit:</b> ' + HELP.orbit + '</div>' : '');
     return h + '</div>';
   }
+  // v0.3.9.3e: accidental touches. A finger or pen that moves, turns into a scroll, or only stops a fling does nothing.
+  // These listeners are registered before the hold, repair and crank ones on purpose.
+  var tap = { x: 0, y: 0, dead: false }, pressWait = null, fling = false, flingAt = 0, SLOP = 12, PRESS_MS = 180;
+  function pendDrop() { if (pressWait) { clearTimeout(pressWait.t); pressWait = null; } }
+  // Hold buttons wait a moment before the first action with touch or pen. A quick tap acts on release. A mouse acts at once.
+  function press(ev, start) {
+    pendDrop();
+    if (ev.pointerType === 'mouse') { start(); return; }
+    if (tap.dead) return;
+    pressWait = { pid: ev.pointerId, start: start, t: setTimeout(function () { pressWait = null; start(); }, PRESS_MS) };
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var soft = ev.pointerType !== 'mouse';
+    tap = { x: ev.clientX, y: ev.clientY, dead: soft && fling && Date.now() - flingAt < 100 };
+  }, true);
+  document.addEventListener('pointermove', function (ev) {
+    if (ev.pointerType === 'mouse' || !ev.buttons || Math.abs(ev.clientX - tap.x) + Math.abs(ev.clientY - tap.y) <= SLOP) return;
+    tap.dead = true; pendDrop();
+  }, true);
+  document.addEventListener('pointerup', function (ev) {
+    if (!pressWait || ev.pointerId !== pressWait.pid) return;
+    var p = pressWait; pendDrop();
+    if (!tap.dead) p.start();                          // the stop listeners below end it right after, so this is one action
+  }, true);
+  document.addEventListener('pointercancel', function (ev) {
+    pendDrop(); if (ev.pointerType !== 'mouse') { tap.dead = true; fling = true; flingAt = Date.now(); }
+  }, true);
+  document.addEventListener('scroll', function () {
+    if (!fling) return;
+    if (Date.now() - flingAt < 200) flingAt = Date.now(); else fling = false;
+  }, true);
+  document.addEventListener('click', function (ev) {   // keyboard and scripted clicks have detail 0 and always pass
+    if (ev.detail !== 0 && tap.dead) { ev.stopPropagation(); ev.preventDefault(); }
+  }, true);
+
+  // Sliders and the lever on a touch screen (style.css turns off the input's own touch there): only a drag that starts on the handle moves them.
+  var slide = null, THUMB = 30, REACH = 30;
+  function slideVal(x) {
+    var i = slide.input, b = i.getBoundingClientRect(), min = +i.min, max = +i.max;
+    return Math.round(min + Math.max(0, Math.min(1, (x - b.left - THUMB / 2) / (b.width - THUMB))) * (max - min));
+  }
+  function slideSet(v) {
+    if (+slide.input.value === v) return;
+    slide.input.value = v; slide.input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    if (!ev.target.classList || !ev.target.classList.contains('slide') || ev.button > 0) return;
+    var i = ev.target.firstElementChild; if (!i || i.disabled) return;
+    var b = i.getBoundingClientRect(), hx = b.left + THUMB / 2 + (i.value - i.min) / (i.max - i.min) * (b.width - THUMB);
+    var mouse = ev.pointerType === 'mouse';
+    if (!mouse && Math.abs(ev.clientX - hx) > REACH) return;           // a brush on the track
+    grab = true;
+    slide = { pid: ev.pointerId, input: i, from: +i.value, x: ev.clientX, off: mouse ? 0 : ev.clientX - hx, live: mouse };
+    try { ev.target.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (mouse) slideSet(slideVal(ev.clientX));
+  });
+  document.addEventListener('pointermove', function (ev) {
+    if (!slide || ev.pointerId !== slide.pid) return;
+    if (!slide.live && Math.abs(ev.clientX - slide.x) < 6) return;
+    slide.live = true; slideSet(slideVal(ev.clientX - slide.off));
+  });
+  function slideEnd(ev) {
+    if (!slide || ev.pointerId !== slide.pid) return;
+    if (ev.type === 'pointercancel') slideSet(slide.from);             // it became a scroll: put it back
+    var s = slide; slide = null;
+    if (+s.input.value !== s.from) s.input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  document.addEventListener('pointerup', slideEnd);
+  document.addEventListener('pointercancel', slideEnd);
+
   // S Pen: a harder press goes faster (1x to 2x). Fingers and mice report no useful pressure, so they stay at 1x.
   function penMult(ev) { return ev.pointerType === 'pen' && ev.pressure > 0 ? 1 + Math.min(1, ev.pressure) : 1; }
   // Hold to repair
@@ -594,11 +675,15 @@
     if (!t || ev.button > 0) return;
     grab = true;
     if (!t.hasAttribute('data-repair')) return;
-    ev.preventDefault(); repairStop();
-    rep = { pid: ev.pointerId, el: t, m: penMult(ev) }; t.classList.add('held');
-    try { t.setPointerCapture(ev.pointerId); } catch (e) {}
-    rep.timer = setInterval(function () { if (rep) repairStep(E.CON.repair / 10 * rep.m); }, 100);
-    buzz(); repairStep(E.CON.repair / 10 * rep.m);
+    if (ev.pointerType === 'mouse') ev.preventDefault();
+    repairStop();
+    var pid = ev.pointerId, m = penMult(ev);
+    press(ev, function () {
+      rep = { pid: pid, el: t, m: m }; t.classList.add('held');
+      try { t.setPointerCapture(pid); } catch (e) {}
+      rep.timer = setInterval(function () { if (rep) repairStep(E.CON.repair / 10 * rep.m); }, 100);
+      buzz(); repairStep(E.CON.repair / 10 * rep.m);
+    });
   });
   document.addEventListener('pointermove', function (ev) {
     if (crankH && ev.pointerId === crankH.pid) crankH.m = penMult(ev);
@@ -623,7 +708,7 @@
   function hovHide() { clearTimeout(hovT); hov = null; var t = $('hov'); if (t) t.classList.remove('show'); }
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch' || ev.buttons) return;
-    var el = ev.target.closest ? ev.target.closest('[data-help],[data-crank],[data-lever],[data-orbit]') : null;
+    var el = ev.target.classList && ev.target.classList.contains('slide') ? ev.target.firstElementChild : ev.target.closest ? ev.target.closest('[data-help],[data-crank],[data-lever],[data-orbit]') : null;
     if (!el) { hovHide(); return; }
     var k = el.getAttribute('data-help') || (el.hasAttribute('data-crank') ? 'crank' : el.hasAttribute('data-lever') ? 'lever' : 'orbit');
     if (hov === k) return;
@@ -1161,7 +1246,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : ''].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1247,7 +1332,8 @@
         break;
       case 'fire':
         if (!(coverAt > Date.now())) return;
-        r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) { coverAt = 0; clearTimeout(coverT); S.con.used = true; clearGear(); } break;
+        r = E.launchAll(S); coverAt = 0; clearTimeout(coverT); if (r.ok) S.con.used = true;
+        swMsg = r.msg; clearTimeout(swT); swT = setTimeout(function () { swMsg = ''; }, 8000); break;      // the next tick redraws, never under a finger
       case 'intercom': icom = E.advise(S); S.con.used = true; buzz(); break;
       case 'icgo':
         if (icom && icom.go) { if (icom.go === 'con' || icom.go === 'ws' || icom.go === 'mods') { tab = 'station'; stView = icom.go; } else tab = icom.go; window.scrollTo(0, 0); }
@@ -1377,8 +1463,10 @@
     if (hold && hold.pid === ev.pointerId) return;
     if (hold) stopHold();
     var h = { a: el.getAttribute('data-act'), el: el, pid: ev.pointerId, x: ev.clientX, y: ev.clientY, n: 0, last: 0, timer: 0 };
-    if (!holdStep(h)) { toast(h.a === 'buy' ? 'Not enough energy.' : 'Not enough resources.'); return; }
-    hold = h; holdNext(h);
+    press(ev, function () {
+      if (!holdStep(h)) { toast(h.a === 'buy' ? 'Not enough energy.' : 'Not enough resources.'); return; }
+      hold = h; holdNext(h);
+    });
   });
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function (ev) { if (hold && (ev.pointerId === hold.pid || ev.pointerId === undefined)) stopHold(); }, true); });
   document.addEventListener('pointermove', function (ev) {
@@ -1454,7 +1542,7 @@
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
-    if (!hold && !uiDrag && !grab && sigNow() !== lastSig) render(); else refresh();
+    if (!hold && !pressWait && !uiDrag && !grab && sigNow() !== lastSig) render(); else refresh();
   }
 
   // v0.3.7.1: scene zoom buttons (the wheel, drag and pinch live in scene.js). Static DOM inside #stage, so a re-render never touches them.
