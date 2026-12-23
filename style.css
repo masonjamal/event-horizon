@@ -360,3 +360,8 @@ body.hastip #toast { bottom: calc(76px + var(--tiph, 0px) + var(--safe-b)); }
 .chatter p { margin: 6px 0 0; font-size: 14px; } .chatter p b { margin-right: 4px; }
 .thread .foldb { display: block; }
 .tag.thtag { margin-left: 0; }
+
+/* v0.3.11: radio messages sent during space weather */
+.wxtag.flare { color: #ffd27a; } .wxtag.swell { color: #c9a6ff; }
+.log.wx-flare { border-left-color: #ffb347; } .log.wx-swell { border-left-color: #be8cff; }
+:root[data-theme="light"] .wxtag.flare { color: #9a5200; } :root[data-theme="light"] .wxtag.swell { color: #6c36be; }

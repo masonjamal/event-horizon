@@ -19,6 +19,19 @@
     return list[best];
   }
 
+  // ---------- v0.3.11 space weather: disk flares and tidal swells. Read from the station clock (no dice, nothing saved), looks and words only. ----------
+  var WX_EVERY = 420, WX_LEN = 75;     // one spell somewhere in every 7 minutes of station time
+  function weather(s) {
+    if (s.ev && s.ev.pending && s.ev.pending.id === 'flare') return { kind: 'flare', p: 0.5, k: 1 };     // the flare event is the same flare
+    var slot = Math.floor(s.clock / WX_EVERY), from = slot * WX_EVERY + 30 + hash(slot * 7 + 3) % (WX_EVERY - WX_LEN - 60), p = (s.clock - from) / WX_LEN;
+    if (!(p >= 0 && p <= 1)) return null;
+    return { kind: hash(slot) & 1 ? 'flare' : 'swell', p: p, k: Math.min(1, p * 6, (1 - p) * 4) };
+  }
+  var WXLINE = {
+    flare: ['the disk just flared. everything is white for a second.', 'flare on the disk. my visor went gold.', 'the disk is throwing light. wait. wait. ok.', 'big flare. static all over this channel.', 'the disk lit up like a welding arc.', 'flare. if i sound crispy, that is why.'],
+    swell: ['tidal swell. my voice is going long and short.', 'the tide is coming through. everything leans toward the hole.', 'a swell just rolled past. my coffee climbed the cup.', 'tides are up. holding the rail.', 'space just stretched a bit. did you feel that?', 'swell passing. the hull creaks, then forgets it did.']
+  };
+
   // ---------- stranded radio logs ----------
   var OPEN = {
     pip:  ['pip here.', 'it is pip. mostly.', 'hey. hey! pip.', 'salvage log, pip.', 'pip, reporting a small problem.', 'you still there? pip.', 'pip again. miss me?'],
@@ -91,7 +104,11 @@
       : f === 'deep' ? pick(s, 'd' + deepBand(s), DEEP[deepBand(s)])
       : f === 'hint' ? pick(s, 'hint', HINT)
       : pick(s, 's' + who, SELF[who]);
-    return { text: pick(s, 'o' + who, OPEN[who]) + ' ' + mid + ' ' + pick(s, 'c' + who, CLOSE[who]) };
+    var wx = weather(s);
+    if (wx) mid = pick(s, 'x' + wx.kind, WXLINE[wx.kind]) + ' ' + mid;
+    var out = { text: pick(s, 'o' + who, OPEN[who]) + ' ' + mid + ' ' + pick(s, 'c' + who, CLOSE[who]) };
+    if (wx) out.wx = wx.kind;
+    return out;
   }
 
   // ---------- passing signals ----------
@@ -110,10 +127,16 @@
     close:   ['This close in, it arrives loud and nearly on time.', 'We are so deep that it sounds like next door.'],
     far:     ['Out this far it is thin and late.', 'You catch only the tail of it from way out here.']
   };
+  var SIG_WX = {
+    flare: ['A disk flare washes half of it out.', 'The flare adds a hiss like frying.', 'It arrives riding the flare, far too loud.', 'Light from the flare gets here in the middle of it.'],
+    swell: ['A tidal swell stretches the last word.', 'The swell bends the pitch down, then up.', 'The tide pulls it apart and puts it back.', 'It wobbles as the swell goes under the station.']
+  };
   function sigLog(s, src, n) {
     if (n % 3 === 1 && threadOpen(s)) return { text: THREAD[s.words.thread], th: s.words.thread };
     var t = pick(s, 'A' + src, SIG_A[src]) + ' ' + pick(s, 'B' + src, SIG_B[src]);
     var k = hullBand(s) === 'bad' ? 'hullbad' : deepBand(s) === 'close' ? 'close' : deepBand(s) === 'far' ? 'far' : null;
+    var wx = weather(s);
+    if (wx) return { text: t + ' ' + pick(s, 'S' + wx.kind, SIG_WX[wx.kind]), wx: wx.kind };
     if (k && n % 2 === 0) t += ' ' + pick(s, 't' + k, SIG_TAIL[k]);
     return { text: t };
   }
@@ -235,7 +258,7 @@
   }
 
   var API = { fresh: fresh, repair: repair, radioLog: radioLog, sigLog: sigLog, hear: hear, THREAD: THREAD, awayLine: awayLine, rawLine: rawLine, caughtLine: caughtLine,
-    chatter: chatter, PAIRS: PAIRS, CHAT_EVERY: CHAT_EVERY, OPEN: OPEN, PLACE: PLACE, SELF: SELF, HULL: HULL, DEEP: DEEP, SIG_A: SIG_A };
+    chatter: chatter, PAIRS: PAIRS, CHAT_EVERY: CHAT_EVERY, weather: weather, WX_EVERY: WX_EVERY, WX_LEN: WX_LEN, WXLINE: WXLINE, SIG_WX: SIG_WX, OPEN: OPEN, PLACE: PLACE, SELF: SELF, HULL: HULL, DEEP: DEEP, SIG_A: SIG_A };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EHWords = API;
 })(typeof self !== 'undefined' ? self : this);

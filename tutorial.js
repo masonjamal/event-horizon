@@ -33,6 +33,8 @@
       text: 'Some radio messages are parts of someone else\'s log. Each one you tune in is kept at the top of the Diary tab, in order.' },
     { id: 'chatter', title: 'Off duty', when: function (s, E) { return !!E.words.chatter(s, E.CREW_IDS); },
       text: 'When two leads who bonded in a rescue are both home, you can listen in on them on the Station tab.' },
+    { id: 'weather', title: 'Space weather', when: function (s, E) { return !!E.words.weather(s); },
+      text: 'Disk flares and tidal swells roll through now and then. They change the view and the radio chatter, nothing else. For a quiet station hum, turn on Station hum in More.' },
     { id: 'event', title: 'Something drifting in', when: function (s) { return !!s.ev.pending; },
       text: 'Tap the banner to look. There is always a free choice, and ignoring it costs nothing.' },
     { id: 'workshop', title: 'Workshop open', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstWorkshop; },
@@ -64,9 +66,9 @@
       ['The goal', 'Keep the station growing at the edge of the black hole, and find out what is out there. There is no way to lose your save by playing.'],
       ['Energy, research, supplies', 'Energy builds modules (Plasma Collectors make it). Labs make research, which pays for Faculty upgrades. Hydroponics makes supplies, which repair the hull. Modules get big jumps at 25, 50 and 100 of a kind.'],
       ['Orbit and hull', 'Closer orbits produce more and wear the hull faster. Repairs use supplies. At zero hull, production drops to 30% until repairs reach 30. Backing off is free.'],
-      ['Away time', 'The station keeps working while the app is closed, up to 12 hours. Random events only happen while you are playing.']
+      ['Away time', 'The station keeps working while the app is closed, up to 12 hours. Random events only happen while you are playing. Disk flares and tidal swells are only weather, and Station hum (More) is off until you turn it on.']
     ];
-    if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules.']);
+    if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules. Ships fly out gold and come home green.']);
     if (s.strand.length || s.flags.firstStrand) g.push(['Rescues', 'A stranded crew member needs a rescuer. Tuning in their radio logs lowers the risk. If nobody goes, they drift home in the end.']);
     if (E.sigOpen(s)) g.push(['Radio and the diary', 'Radio messages change with where the crew are, the hull and how close you orbit. Parts of a longer story are kept on the Diary tab once tuned in. The hole also notes how you play.']);
     if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, radio and crew comfort, and a launch switch that sends every free rail on its last trip.']);

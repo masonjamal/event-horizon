@@ -800,6 +800,7 @@
   });
 
   function bonusPct(v) { return '+' + (Math.round(v * 1000) / 10) + '%'; }
+  function wxTag(k) { return k ? ' <span class="tag wxtag ' + k + '">' + (k === 'flare' ? 'disk flare' : 'tidal swell') + '</span>' : ''; }      // v0.3.11: sent during space weather
   // v0.3.9.1: the radio card (signals on demand)
   var sigShown = -1, sigShownAt = 0;
   var SIG_FROM = { debris: 'Debris Field', ring: 'Photon Ring', skirt: 'The Skirt' };
@@ -810,7 +811,7 @@
     var tuning = c && Date.now() - sigShownAt < 1600;
     h += '<div class="card radio' + (c ? ' ' + c.src : '') + (tuning ? ' tuning' : '') + '"><b>Radio</b>';
     if (c) {
-      h += ' <span class="tag">' + SIG_FROM[c.src] + '</span><div class="log">' + esc(c.text) + '</div>';
+      h += ' <span class="tag">' + SIG_FROM[c.src] + '</span>' + wxTag(c.wx) + '<div class="log' + (c.wx ? ' wx-' + c.wx : '') + '">' + esc(c.text) + '</div>';
       h += dg && dg.sid === 0 && dg.idx === c.n ? pDecode() : '<button class="btn slim go" data-act="dgopen" data-id="0" data-i="' + c.n + '">Tune in</button>';
       h += '<div class="muted small" data-bind="sigpay"></div>';
     } else h += '<div class="muted small">Quiet for now. Signals turn up now and then, or go looking for one.</div>';
@@ -1117,7 +1118,7 @@
         '<div class="small muted" style="margin-top:6px" data-bind="strt:' + st.id + '"></div>';
       if (st.raw && !st.rawPaid) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Raw run: the first log you clear pays ' + mk(amt('+' + fmt(E.rawPay(S)), 'research')) + '.</div>';
       st.logs.forEach(function (l, i) {
-        h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + (l.decoded && l.th >= 0 ? '<span class="tag thtag">the other log</span><br>' : '') + esc(l.decoded ? l.text : l.garbled);
+        h += '<div class="log' + (l.decoded ? '' : ' garb') + (l.wx ? ' wx-' + l.wx : '') + '">' + (l.wx ? wxTag(l.wx) + '<br>' : '') + (l.decoded && l.th >= 0 ? '<span class="tag thtag">the other log</span><br>' : '') + esc(l.decoded ? l.text : l.garbled);
         if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costH({ research: E.decodeCost(S) }) + '</button>';
         h += '</div>';
       });
@@ -1206,6 +1207,8 @@
     h += '<h2>Settings</h2><div class="card">' +
       '<div class="small"><b>Theme</b> <span class="muted">this device only</span></div><div class="chips" style="margin-bottom:12px">' +
       [['dark', 'Dark'], ['light', 'Light']].map(function (q) { return '<button class="pick mini' + (themePref() === q[0] ? ' on' : '') + '" data-act="settheme" data-id="' + q[0] + '" aria-pressed="' + (themePref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-bottom:12px"><div><b>Station hum</b><div class="muted small">A quiet ambient sound. Off by default, this device only.</div></div>' +
+      '<button class="pick mini' + (window.EHHum.pref() ? ' on' : '') + '" data-act="sethum" aria-pressed="' + window.EHHum.pref() + '">' + (window.EHHum.pref() ? 'On' : 'Off') + '</button></div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
       '<button class="pick mini' + (S.set.tut ? ' on' : '') + '" data-act="settut" aria-pressed="' + S.set.tut + '">' + (S.set.tut ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
@@ -1276,7 +1279,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1397,6 +1400,7 @@
       case 'help': tab = 'help'; window.scrollTo(0, 0); if (isWide()) $('colR').scrollTop = 0; break;
       case 'tutok': S.tut.seen[id] = true; break;
       case 'tutoff': S.set.tut = false; r = { msg: 'Tips off. Turn them back on in More.' }; break;
+      case 'sethum': window.EHHum.set(!window.EHHum.pref()); break;
       case 'settut': S.set.tut = !S.set.tut; break;
       case 'tutreplay': S.tut.seen = {}; S.set.tut = true; r = { msg: 'Tips are on again.' }; break;
       case 'next':
@@ -1571,6 +1575,7 @@
     if (wasAuto && !S.auto.on && S.auto.why) toast('Repeat trip stopped.');
     wasAuto = S.auto.on;
     milestones();
+    window.EHHum.weather(E.words.weather(S));
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
@@ -1632,6 +1637,7 @@
     var intro = document.getElementById('intro'); if (intro) setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 2600);
     setInterval(tick, 250);
     scene.start();
+    window.EHHum.init();
     document.addEventListener('visibilitychange', function () {
     if (document.hidden) { stopHold(); save(true); if (sy && sy.cfg() && Date.now() - syLastHide > 30000) { syLastHide = Date.now(); sy.sync('hide'); } } else tick();
   });

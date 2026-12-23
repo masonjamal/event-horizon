@@ -67,6 +67,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 
 ## Version history
 
+- **0.3.11** Signs of Life part two: ships fly out gold and come home green, with a ring on launch and docking; more cat moods; disk flares and tidal swells (looks and radio lines only, read from the station clock, no save schema change); a quiet Station hum in More, off by default, this device only (`sound.js`). Tests: `tests/unit_v0311.js`, `tests/browser_v0311.py`. Backup of the previous version: branch `backup-v0.3.10`.
 - **0.3.9.4** light theme ("dawn"): More > Settings > Theme, Dark (default) or Light, stored per device (`eh_theme_v1`). Scene gets a lavender-to-peach sky; the hole stays black. No save schema change.
 - **0.3.10** "Signs of Life" part one: `words.js` builds radio logs from templates (destination, lead, hull, orbit depth, raw run), a 12-part mystery thread ("the other log", kept on the Diary tab), the hole reacts to time away and raw runs in a row, and bonded leads chat on the Station tab. Offline, no save schema change.
 - **0.3.9.3e** hotfix: fewer accidental taps on touch screens (a touch that moves or scrolls does nothing; hold buttons wait a moment, quick taps act on release; sliders and the lever move only from the handle), and the Console launch switch sends every free rail at once with its saved trip, lead and kits, naming any it skips. No schema bump. Backup: branch `backup-v0.3.9.3d`.

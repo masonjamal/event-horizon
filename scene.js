@@ -28,10 +28,10 @@
     'rgba(186,104,200,0.85)': 'rgba(138,48,158,0.9)', '#ffd166': '#c06f00', '#ffffff': '#3a2a86', '#bff4ff': '#007896',
     '#9aa0c8': '#565d8c', '#6f8fe0': '#3457b8', '#ffd27a': '#d98300', 'rgba(255,255,255,0.4)': 'rgba(255,255,255,0.55)', '#ffb347': '#d96a00',
     '#8a82c8': '#6a61a8', '#dcd6ff': '#453a8c', '#2b2748': '#efeaff', '#b9b3ee': '#5a50a0', '#7ff0ff': '#8ff4ff', '#5fd39a': '#168558',
-    '#cfc8ff': '#4a3f8f', '#fff': '#2b2358', 'rgba(4,3,10,0.85)': 'rgba(250,246,255,0.9)', 'rgba(127,240,255,0.85)': 'rgba(0,100,130,1)'
+    '#cfc8ff': '#4a3f8f', '#fff': '#2b2358', 'rgba(4,3,10,0.85)': 'rgba(250,246,255,0.9)', '#e8fff4': '#0c6b45', 'rgba(127,240,255,0.85)': 'rgba(0,100,130,1)'
   };
   var LIGHT_RGB = { '207,233,255': '54,104,168', '255,179,71': '194,104,0', '139,123,255': '91,70,214', '95,211,154': '18,128,84',
-    '127,240,255': '0,128,156', '214,236,255': '64,108,170', '255,93,108': '198,42,61', '255,209,102': '176,104,0', '255,255,255': '58,42,134', '150,240,255': '0,120,150' };
+    '127,240,255': '0,128,156', '190,140,255': '108,54,190', '255,224,150': '214,110,0', '214,236,255': '64,108,170', '255,93,108': '198,42,61', '255,209,102': '176,104,0', '255,255,255': '58,42,134', '150,240,255': '0,120,150' };
   function T(s) { return (light && LIGHT[s]) || s; }
   function C(rgb) { return (light && LIGHT_RGB[rgb]) || rgb; }
 
@@ -70,13 +70,15 @@
     var mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null;
     var lite = false;                                   // v0.3.1 setting: calm, battery-friendly scene (same as reduced motion)
     var reduce = !!(mq && mq.matches);
-    function calm() { reduce = !!(mq && mq.matches) || lite; if (reduce) { sparks.length = 0; trails = {}; pops.length = 0; } }
+    function calm() { reduce = !!(mq && mq.matches) || lite; if (reduce) { sparks.length = 0; trails = {}; pops.length = 0; pulses.length = 0; } }
     var timer = 0, raf = 0, fps = 60, due = 0, struggling = false, running = false, lastTs = 0, lastTouch = performance.now(), slow = false, avg = 0;
     var ang = 0.9, hot = 0;
     var stats = { frames: 0, ms: 0, maxMs: 0, interval: 0 };
     var SIG_RGB = { debris: '127,240,255', ring: '214,236,255', skirt: '255,93,108' }, sigSeen = null, sigAt = 0;
     var trails = {}, dots = {}, sparks = [], pops = [], seen = null, win = { x: 0, y: 0, w: 0, h: 0 };
     var clockRef = { clock: -1, at: 0 };
+    // v0.3.11: ships leaving and docking, space weather, cat moods
+    var seenTrips = null, pulses = [], shipsNow = [], wxNow = null, catNow = ['sit', 'loaf'], catPose = null, petAt = 0, flareGlow = null;
     var seenRings = -1, seenLv = [], ringPops = [], beadT = 0;
     // v0.3.6 overlays (wide layout only): orbit radius rings with labels (painted once into the static layer), a time-dilation readout
     // by the station and a thin trajectory line for each trip out (per frame, a handful of strokes).
@@ -263,27 +265,141 @@
       c.restore();
     }
 
+    // v0.3.11: more for the cats to do. None of it is useful. Each cat changes its mind on its own clock; nothing is saved.
+    var NAMI = ['sit', 'sit', 'groom', 'walk', 'sit', 'watch', 'stretch'], JINX = ['loaf', 'loaf', 'yawn', 'loaf', 'swat', 'curl'];
+    function mood(list, ts, every, salt) { var n = Math.floor(ts / every) + salt; return list[((Math.imul(n, 2654435761) >>> 0) >>> 8) % list.length]; }
+    function catHead(c, x, y, r) {
+      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+      c.beginPath(); c.moveTo(x - r * 0.9, y - r * 0.35); c.lineTo(x - r * 0.68, y - r * 1.65); c.lineTo(x, y - r * 0.8); c.fill();
+      c.beginPath(); c.moveTo(x + r * 0.9, y - r * 0.35); c.lineTo(x + r * 0.68, y - r * 1.65); c.lineTo(x, y - r * 0.8); c.fill();
+    }
+    function catEyes(c, x, y, shut) { if (shut) return; c.fillStyle = '#ffe27a'; c.fillRect(x - 1.7, y - 0.8, 1.3, 1.1); c.fillRect(x + 0.6, y - 0.8, 1.3, 1.1); c.fillStyle = '#140d16'; }
+    function line(c, w, x0, y0, qx, qy, x1, y1) { c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(qx, qy, x1, y1); c.stroke(); }
+    function drawNami(c, t, x, y, m) {
+      var sw = Math.sin(t / 700) * 3.2, blink = (t / 1000) % 5.3 < 0.14, px = x + 19;
+      if (m === 'walk') {                                   // pacing the sill, turning at each end
+        var ph = t / 1600, d = Math.cos(ph) >= 0 ? 1 : -1; px = x + 16 + Math.sin(ph) * 4;
+        c.beginPath(); c.ellipse(px, y - 11, 6.8, 3.6, 0, 0, TAU); c.fill();
+        for (var i = 0; i < 4; i++) { var lx = px - 4.6 + i * 3.1; line(c, 1.5, lx, y - 10, lx, y - 8, lx + Math.sin(t / 130 + i * 2) * 1.3, y - 5.5); }
+        catHead(c, px + d * 7.2, y - 15.5, 3.4); catEyes(c, px + d * 7.8, y - 15.5, blink);
+        line(c, 2, px - d * 6, y - 12, px - d * 11, y - 15, px - d * 8.5 + sw * 0.4, y - 22);
+        return;
+      }
+      if (m === 'stretch') {                                // front down, back up
+        px -= 4;
+        c.beginPath(); c.moveTo(px - 8, y - 6); c.quadraticCurveTo(px - 8, y - 20, px - 2, y - 17); c.quadraticCurveTo(px + 4, y - 10, px + 10, y - 10); c.lineTo(px + 10, y - 6); c.fill();
+        line(c, 1.8, px + 8, y - 7, px + 12, y - 6, px + 15, y - 6.5);
+        catHead(c, px + 9.5, y - 11.5, 3.4); catEyes(c, px + 9.8, y - 11.5, true);
+        line(c, 2, px - 7, y - 15, px - 12, y - 20, px - 9 + sw * 0.5, y - 25);
+        return;
+      }
+      var hx = px, hy = y - 21;
+      if (m === 'groom') { hx += 1.2; hy += 2 + Math.abs(Math.sin(t / 260)) * 1.4; }
+      if (m === 'watch') { hx += Math.sin(t / 1500) * 2.2; hy -= 1.6; }
+      c.beginPath(); c.ellipse(px, y - 12, 5.2, 7, 0, 0, TAU); c.fill();
+      catHead(c, hx, hy, 3.8);
+      line(c, 2.2, px + 4.5, y - 8, px + 12 + sw, y - 8, px + 11 + sw, y - 16 + Math.cos(t / 900) * 1.5);
+      if (m === 'groom') {                                  // one paw up, washing
+        c.strokeStyle = '#2b1d30'; line(c, 2.4, px + 3, y - 10, px + 7, y - 13, hx + 2.6, hy + 2.2); c.strokeStyle = '#140d16';
+        catEyes(c, hx, hy - 0.8, true);
+      } else if (m === 'watch') {                           // something tiny crosses the lamp light
+        catEyes(c, hx, hy - 0.4, false);
+        c.fillStyle = '#7a3d20'; c.beginPath(); c.arc(x + 19 + Math.sin(t / 1500) * 16, y - 30 + Math.sin(t / 420) * 2, 1, 0, TAU); c.fill(); c.fillStyle = '#140d16';
+      } else catEyes(c, hx, hy - 0.2, blink);
+    }
+    function drawJinx(c, t, x, y, m) {
+      var br = Math.sin(t / 1300) * 0.45, tail = Math.sin(t / 1100) * 0.8;
+      if (m === 'curl') {                                   // a ball with ears
+        c.beginPath(); c.ellipse(x + 43, y - 10, 7.4, 6 + br, 0, 0, TAU); c.fill();
+        catHead(c, x + 39, y - 9, 3.1);
+        c.strokeStyle = '#2b1d30'; line(c, 1.9, x + 50, y - 9, x + 47, y - 4, x + 38, y - 5.5); c.strokeStyle = '#140d16';
+        return;
+      }
+      c.beginPath(); c.ellipse(x + 43, y - 8.6, 8.6, 4.6 + br, 0, 0, TAU); c.fill();
+      var up = m === 'yawn' || m === 'swat' ? 2.2 : 0, hy = y - 9.6 - up;
+      catHead(c, x + 35.2, hy, 3.3);
+      line(c, 1.9, x + 51, y - 6, x + 56, y - 4.5, x + 54, y - 8.6 + (m === 'swat' ? Math.sin(t / 180) * 3 : tail));
+      if (m === 'yawn') {
+        var o = Math.max(0, Math.sin(t / 650));
+        c.fillStyle = '#c65a6a'; c.beginPath(); c.ellipse(x + 35.2, hy + 1.4, 1.2, 0.3 + o * 1.4, 0, 0, TAU); c.fill(); c.fillStyle = '#140d16';
+        catEyes(c, x + 35.2, hy - 0.6, o > 0.3);
+      } else if (m === 'swat') {                            // batting at a toy on a string
+        var sx0 = x + 27 + Math.sin(t / 330) * 2.6, hit = Math.max(0, Math.sin(t / 330));
+        c.strokeStyle = 'rgba(42,33,66,0.7)'; line(c, 0.6, x + 27, y - 36, x + 27, y - 24, sx0, y - 17); c.strokeStyle = '#140d16';
+        c.fillStyle = '#7b5cff'; c.beginPath(); c.arc(sx0, y - 17, 1.8, 0, TAU); c.fill(); c.fillStyle = '#140d16';
+        line(c, 2.2, x + 36, y - 7, x + 31, y - 9 - hit * 3, x + 29.5, y - 9 - hit * 6);
+        catEyes(c, x + 35.2, hy - 0.2, false);
+      } else if (m === 'loaf' && t) {                       // little sleeping marks
+        c.fillStyle = 'rgba(42,33,66,0.8)'; c.font = '6px system-ui, sans-serif';
+        for (var i = 0; i < 2; i++) { var u = (t / 2600 + i * 0.5) % 1; c.globalAlpha = 1 - u; c.fillText('z', x + 38 + u * 7, y - 17 - u * 12); }
+        c.globalAlpha = 1; c.fillStyle = '#140d16';
+      }
+    }
     function drawCats(c, ts, S) {
       var t = reduce ? 0 : ts, x = win.x, y = win.y + win.h;
+      var nm = reduce ? 'sit' : mood(NAMI, ts, 11000, 3), jm = reduce ? 'loaf' : mood(JINX, ts, 17000, 11);
+      if (!reduce && wxNow) { nm = 'watch'; if (jm === 'loaf') jm = 'yawn'; }      // weather wakes everyone
+      if (catPose) { nm = catPose[0]; jm = catPose[1]; }
+      catNow = [nm, jm];
       c.save(); rrect(c, win.x, win.y, win.w, win.h, 7); c.clip();
       c.fillStyle = '#140d16'; c.strokeStyle = '#140d16'; c.lineCap = 'round';
-      // Nami: sitting up, tail swishing
-      var sw = Math.sin(t / 700) * 3.2;
-      c.beginPath(); c.ellipse(x + 19, y - 12, 5.2, 7, 0, 0, TAU); c.fill();
-      c.beginPath(); c.arc(x + 19, y - 21, 3.8, 0, TAU); c.fill();
-      c.beginPath(); c.moveTo(x + 15.6, y - 22.4); c.lineTo(x + 16.4, y - 27.2); c.lineTo(x + 19, y - 24); c.fill();
-      c.beginPath(); c.moveTo(x + 22.4, y - 22.4); c.lineTo(x + 21.6, y - 27.2); c.lineTo(x + 19, y - 24); c.fill();
-      c.lineWidth = 2.2; c.beginPath(); c.moveTo(x + 23.5, y - 8); c.quadraticCurveTo(x + 31 + sw, y - 8, x + 30 + sw, y - 16 + Math.cos(t / 900) * 1.5); c.stroke();
-      var open = !((t / 1000) % 5.3 < 0.14);
-      if (open) { c.fillStyle = '#ffe27a'; c.fillRect(x + 17.3, y - 21.8, 1.3, 1.1); c.fillRect(x + 19.6, y - 21.8, 1.3, 1.1); }
-      // Jinx: a loaf, asleep, breathing
-      var br = Math.sin(t / 1300) * 0.45;
-      c.fillStyle = '#140d16'; c.beginPath(); c.ellipse(x + 43, y - 8.6, 8.6, 4.6 + br, 0, 0, TAU); c.fill();
-      c.beginPath(); c.arc(x + 35.2, y - 9.6, 3.3, 0, TAU); c.fill();
-      c.beginPath(); c.moveTo(x + 32.6, y - 11.4); c.lineTo(x + 33, y - 15.2); c.lineTo(x + 35.3, y - 12.4); c.fill();
-      c.beginPath(); c.moveTo(x + 38.1, y - 11.4); c.lineTo(x + 37.6, y - 15.2); c.lineTo(x + 35.3, y - 12.4); c.fill();
-      c.lineWidth = 1.9; c.beginPath(); c.moveTo(x + 51, y - 6); c.quadraticCurveTo(x + 56, y - 4.5, x + 54, y - 8.6 + Math.sin(t / 1100) * 0.8); c.stroke();
+      drawNami(c, t, x, y, nm);
+      c.fillStyle = '#140d16'; c.strokeStyle = '#140d16';
+      drawJinx(c, t, x, y, jm);
+      if (petAt && ts - petAt < 1400 && !reduce) {          // a petted window gives off one small heart
+        var u = (ts - petAt) / 1400, hx = x + 31, hy = y - 16 - u * 14;
+        c.fillStyle = 'rgba(214,51,108,' + (1 - u).toFixed(2) + ')';
+        c.beginPath(); c.arc(hx - 1.5, hy, 1.8, 0, TAU); c.arc(hx + 1.5, hy, 1.8, 0, TAU); c.fill();
+        c.beginPath(); c.moveTo(hx - 3.2, hy + 0.6); c.lineTo(hx, hy + 4); c.lineTo(hx + 3.2, hy + 0.6); c.fill();
+      }
       if (S.breach) { c.fillStyle = 'rgba(255,60,80,' + (reduce ? 0.18 : 0.1 + 0.08 * Math.sin(ts / 220)).toFixed(2) + ')'; c.fillRect(win.x, win.y, win.w, win.h); }
+      c.restore();
+    }
+
+    // ---------- v0.3.11 ships: a little hull with a nose, flame behind it, hold lit on the way home ----------
+    function drawShip(c, x, y, a, home, ts, id) {
+      c.save(); c.translate(x, y); c.rotate(a);
+      c.fillStyle = home ? T('rgba(95,211,154,0.25)') : T('rgba(255,209,102,0.25)'); c.beginPath(); c.arc(0, 0, 6.5, 0, TAU); c.fill();
+      if (!reduce) {
+        var fl = 4 + Math.sin(ts / 55 + id * 2) * 1.6;
+        c.fillStyle = 'rgba(' + C('255,179,71') + ',0.85)'; c.beginPath(); c.moveTo(-3.6, -1.5); c.lineTo(-3.6 - fl, 0); c.lineTo(-3.6, 1.5); c.fill();
+      }
+      c.fillStyle = home ? T('#5fd39a') : T('#ffd166'); c.beginPath(); c.moveTo(5.8, 0); c.lineTo(-3.8, -3.6); c.lineTo(-2.2, 0); c.lineTo(-3.8, 3.6); c.closePath(); c.fill();
+      c.fillStyle = home ? T('#e8fff4') : T('#fff'); c.fillRect(0.2, -0.8, 1.8, 1.6);
+      c.restore();
+    }
+    // ---------- v0.3.11 space weather ----------
+    function drawWeather(c, ts, mx, my, z) {
+      var w = wxNow, i, k = w.k;
+      if (w.kind === 'flare') {
+        if (!flareGlow) {                                  // one sprite, painted once: no gradients per frame
+          flareGlow = document.createElement('canvas'); flareGlow.width = flareGlow.height = 96;
+          var g2 = flareGlow.getContext('2d'), gr = g2.createRadialGradient(48, 48, 2, 48, 48, 48);
+          gr.addColorStop(0, 'rgba(255,244,214,0.95)'); gr.addColorStop(0.35, 'rgba(255,176,70,0.55)'); gr.addColorStop(1, 'rgba(255,110,40,0)');
+          g2.fillStyle = gr; g2.fillRect(0, 0, 96, 96);
+        }
+        var fx = mx - HR * 2.5, beat = reduce ? 1 : 0.85 + 0.15 * Math.sin(ts / 190), rad = HR * 2.6 * (0.6 + 0.4 * k) * beat;
+        c.globalAlpha = k * (light ? 0.9 : 0.8); c.drawImage(flareGlow, fx - rad, my + 2 - rad * 0.8, rad * 2, rad * 1.6); c.globalAlpha = 1;
+        c.lineCap = 'round';
+        for (i = 0; i < 3; i++) {                          // loops of hot gas thrown off the bright side of the disk
+          var u = reduce ? 0.7 : (ts / 2600 + i / 3) % 1, h = HR * (0.9 + 2.1 * u), a = k * (reduce ? 0.75 : Math.sin(u * Math.PI));
+          c.strokeStyle = 'rgba(' + C('255,224,150') + ',' + a.toFixed(2) + ')'; c.lineWidth = 2.4 - 1.4 * u;
+          c.beginPath(); c.moveTo(fx - 9 - i * 3, my + 3); c.quadraticCurveTo(fx - 6 - 14 * u, my - h * 1.5, fx + 12 + i * 3, my + 2); c.stroke();
+        }
+      } else {
+        c.lineWidth = 2.2 / Math.max(1, z * 0.6);
+        for (i = 0; i < 3; i++) {                          // the tide rolling out from the hole
+          var v = reduce ? (i + 1) / 4 : (ts / 4200 + i / 3) % 1, rx = HR * 1.6 + v * (W * 0.5 - HR * 1.6);
+          c.strokeStyle = 'rgba(' + C('190,140,255') + ',' + (k * 0.75 * (1 - v * 0.8)).toFixed(2) + ')';
+          c.beginPath(); c.ellipse(mx, my, rx, rx * (0.28 + 0.05 * Math.sin(v * Math.PI * 3)), 0, 0, TAU); c.stroke();
+        }
+      }
+    }
+    function weatherLabel(c) {
+      c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalAlpha = Math.max(0.35, wxNow.k);
+      c.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'top'; c.textAlign = 'left';
+      c.fillStyle = 'rgba(' + C(wxNow.kind === 'flare' ? '255,224,150' : '190,140,255') + ',1)';
+      c.fillText(wxNow.kind === 'flare' ? '\u2600 disk flare' : '\u224b tidal swell', 8, 7);
       c.restore();
     }
 
@@ -316,6 +432,7 @@
       c.setTransform(dpr * kk, 0, 0, dpr * kk, dpr * (W / 2 - kk * W / 2 + (bgX - vx) * z), dpr * (H / 2 - kk * H / 2 + (bgY - vy) * z));
       c.drawImage(bg, 0, 0, W, H);
       c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - vx * z), dpr * (H / 2 - vy * z));      // from here on, drawing is in scene coordinates
+      wxNow = E.words.weather(S);
 
       // hot spots on the disk: bright where the disk comes toward us, dim where it recedes
       for (i = 0; i < CLUMPS.length; i++) {
@@ -325,6 +442,8 @@
         c.fillStyle = 'rgba(255,' + (190 + 50 * b - (light ? 30 : 0) | 0) + ',' + (110 + 90 * b - (light ? 70 : 0) | 0) + ',' + ((sn < 0 ? 0.45 : 0.9) * b).toFixed(2) + ')';
         c.beginPath(); c.arc(x, y, k.sz, 0, TAU); c.fill();
       }
+
+      if (wxNow) drawWeather(c, ts, mx, my, z);
 
       // Ring Observatory: one bead per ring riding its line, a flash for a new ring or a tune-up (no flashes with reduced motion)
       var nR = S.obs.rings, startR = Math.max(0, nR - RING_SHOWN), j, gR;
@@ -379,16 +498,25 @@
         });
         c.restore();
       }
-      // expeditions: probe, fading trail, and the tether line back to the station
+      // expeditions: a ship out and back, fading trail, and the tether line back to the station
+      var trips = {};
+      shipsNow = [];
       S.expeds.forEach(function (e) {
+        trips[e.id] = e.lead;
+        if (seenTrips && !seenTrips[e.id] && !reduce) pulses.push({ t0: ts, home: 0 });
         var p = clamp((clock - e.start) / (e.end - e.start), 0, 1), key = 'e' + e.id; live[key] = 1;
         var pp = probePos(p, sx, sy, mx, my, REACH[e.dest] || 0.6, (e.id % 2 ? 1 : -1) * 7);
         if (!reduce) pushTrail(key, pp.x, pp.y, 18);
-        drawTrail(c, key, '255,209,102');
+        var home = p > 0.5, q0 = probePos(p - 0.012, sx, sy, mx, my, REACH[e.dest] || 0.6, (e.id % 2 ? 1 : -1) * 7), q1 = probePos(p + 0.012, sx, sy, mx, my, REACH[e.dest] || 0.6, (e.id % 2 ? 1 : -1) * 7);
+        drawTrail(c, key, home ? '95,211,154' : '255,209,102');
         if (e.tether) drawLine(c, sx, sy, pp.x, pp.y, 4 + 5 * (1 - pp.q), T('rgba(120,220,255,0.8)'), [3, 2]);
-        drawProbe(c, pp.x, pp.y, T('#ffd166'), T('rgba(255,209,102,0.25)'));
-        if (e.shield) { c.strokeStyle = T('rgba(186,104,200,0.85)'); c.lineWidth = 1; c.beginPath(); c.arc(pp.x, pp.y, 3.9, 0, TAU); c.stroke(); }
+        drawShip(c, pp.x, pp.y, Math.atan2(q1.y - q0.y, q1.x - q0.x), home, ts, e.id);
+        shipsNow.push({ id: e.id, home: home, p: p, x: pp.x, y: pp.y });
+        if (e.shield) { c.strokeStyle = T('rgba(186,104,200,0.85)'); c.lineWidth = 1; c.beginPath(); c.arc(pp.x, pp.y, 7, 0, TAU); c.stroke(); }
       });
+      // a ship that has gone from the list, with its lead not stranded, has docked
+      if (seenTrips && !reduce) for (var tid in seenTrips) if (!trips[tid] && !S.strand.some(function (st) { return st.crew === seenTrips[tid]; })) pulses.push({ t0: ts, home: 1 });
+      seenTrips = trips;
       // rescues: a rescuer heads for the stranded dot
       S.strand.forEach(function (st) {
         if (!st.rescue) return;
@@ -410,6 +538,12 @@
       seen = cnt;
 
       drawStation(c, ts, sx, sy, behind, S);
+      for (i = pulses.length - 1; i >= 0; i--) {                     // launch: a ring pushes out (gold). Docking: a ring closes in (green).
+        var pu = pulses[i], au = (ts - pu.t0) / 1100;
+        if (au >= 1 || reduce) { pulses.splice(i, 1); continue; }
+        c.strokeStyle = 'rgba(' + C(pu.home ? '95,211,154' : '255,209,102') + ',' + (0.95 * (1 - au * au)).toFixed(2) + ')'; c.lineWidth = 1.6;
+        c.beginPath(); c.arc(sx, sy, pu.home ? 26 - 20 * au : 6 + 20 * au, 0, TAU); c.stroke();
+      }
       // v0.3.9.1: a signal reaching the antenna (tinted by where it came from; the Skirt's is stretched)
       var sigc = S.sig && S.sig.cur, sn2 = S.sig ? S.sig.n : 0;
       if (sigSeen !== null && sigc && sn2 > sigSeen) sigAt = ts;
@@ -454,6 +588,7 @@
         c.fillRect(sp.x, sp.y, 1.5, 1.5);
       }
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (wxNow) weatherLabel(c);
       c.drawImage(winBg, win.x - 2, win.y - 2, win.w + 4, win.h + 4);
       drawCats(c, ts, S);
     }
@@ -565,7 +700,7 @@
     cv.addEventListener('click', function (ev) {                                   // tap the window to pet the cats
       if (dragged) { dragged = false; return; }
       var r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-      if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) api.onCat();
+      if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) { petAt = performance.now(); api.onCat(); }
     });
 
     // v0.3.7.1: wheel zoom, drag pan, two-finger pinch (touch-action is pan-y at zoom 1 so the page still scrolls, none once zoomed)
@@ -615,7 +750,8 @@
 
     return { start: start, resize: resize, setLite: setLite, setBg: setBg, setFps: setFps, setTheme: setTheme, get theme() { return light ? 'light' : 'dark'; }, get angle() { return ang; }, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
              get bg() { return bgMode; }, get focused() { return focused; }, get station() { return { x: stPos.x, y: stPos.y }; }, get paintedZoom() { return bgZ; }, redraw: function () { draw(performance.now()); },
-             get wide() { return wide; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
+             get wide() { return wide; }, poseCats: function (p) { catPose = p || null; draw(performance.now()); },
+             get fx() { return { weather: wxNow ? wxNow.kind : null, ships: shipsNow.slice(), cats: catNow.slice(), pulses: pulses.length }; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }
 
   root.EHScene = { create: create };

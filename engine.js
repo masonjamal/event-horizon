@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.10';
+  var GAME_VERSION = '0.3.11';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -660,6 +660,7 @@
     var made = W.sigLog(s, src, n);
     s.sig.cur = { n: n, src: src, text: made.text };
     if (made.th !== undefined) s.sig.cur.th = made.th;
+    if (made.wx) s.sig.cur.wx = made.wx;
     s.sig.n = n + 1;
   }
   function sigListen(s) {
@@ -683,6 +684,7 @@
       var th = c.th;
       c = { n: c.n, src: c.src, text: String(c.text || SIG_TEXT[c.src][0]), missed: c.missed === true };
       if (th >= 0 && th % 1 === 0) c.th = th;
+      if (g.cur.wx === 'flare' || g.cur.wx === 'swell') c.wx = g.cur.wx;
     }
     s.sig = { cur: c, next: num(g.next), listen: Math.min(num(g.listen), s.clock + SIG.cool), n: n };
   }
@@ -1856,6 +1858,7 @@
       if (s.clock >= st.nextRadio && st.logs.length < 8) {
         var made = W.radioLog(s, st), log = { text: made.text, garbled: garble(made.text, st.id * 131 + st.radioN * 17), decoded: false, at: s.clock };
         if (made.th !== undefined) log.th = made.th;
+        if (made.wx) log.wx = made.wx;
         st.logs.push(log);
         st.radioN++; st.nextRadio = s.clock + RADIO_EVERY;
       }
