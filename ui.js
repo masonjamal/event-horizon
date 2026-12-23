@@ -439,7 +439,7 @@
   function chip(key) { return '<div class="chip"><small>' + ic(key) + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
   function renderRes() { $('res').innerHTML = chip('energy') + chip('research') + chip('supplies') + chip('exotic'); }
 
-  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Diary'], ['more', '\u22ef', 'More']];
+  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'The hole\'s diary'], ['more', '\u22ef', 'More']];
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
@@ -1043,18 +1043,21 @@
 
   // ---------- v0.3.8.2: tune in to a radio log (watch the colours, tap them back). Sound is optional and off by default. ----------
   var DGKEY = 'eh_sound_v1';         // this device only, never in the save
+  var DGVKEY = 'eh_sound_vol_v1', DGDEF = 50;   // tune-in note volume, percent. 50 = the loudness before v0.3.12.2
   var DGPADS = [['Red', '\u25b2', 262], ['Gold', '\u25cf', 330], ['Green', '\u25a0', 392], ['Blue', '\u25c6', 523]];
   var dg = null, dgT = [], actx = null;
   function soundOn() { try { return localStorage.getItem(DGKEY) === '1'; } catch (e) { return false; } }
+  function dgVol() { try { var v = localStorage.getItem(DGVKEY), n = +v; return v === null || !isFinite(n) ? DGDEF : Math.max(0, Math.min(100, n)); } catch (e) { return DGDEF; } }
   function beep(i) {
-    if (!soundOn()) return;
+    var k = dgVol() / DGDEF, peak = 0.12 * k * k;
+    if (!soundOn() || !peak) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       if (!actx) actx = new AC();
       if (actx.state === 'suspended') actx.resume();
       var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
       o.type = 'sine'; o.frequency.value = DGPADS[i][2];
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + 0.3);
     } catch (e) {}
   }
@@ -1233,6 +1236,11 @@
     return h;
   }
 
+  function volRow(id, label, v) {
+    return '<div class="row"><span class="muted small">' + label + '</span><b class="small" id="' + id + 'val">' + v + '%</b></div>' +
+      '<span class="slide vol"><input type="range" id="' + id + '" min="0" max="100" step="5" value="' + v + '" data-f="' + id + '" aria-label="' + label + '"></span>';
+  }
+
   function pMore() {
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
@@ -1241,6 +1249,10 @@
       [['dark', 'Dark'], ['light', 'Light']].map(function (q) { return '<button class="pick mini' + (themePref() === q[0] ? ' on' : '') + '" data-act="settheme" data-id="' + q[0] + '" aria-pressed="' + (themePref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Station hum</b><div class="muted small">A quiet ambient sound. Off by default, this device only.</div></div>' +
       '<button class="pick mini' + (window.EHHum.pref() ? ' on' : '') + '" data-act="sethum" aria-pressed="' + window.EHHum.pref() + '">' + (window.EHHum.pref() ? 'On' : 'Off') + '</button></div>' +
+      volRow('humvol', 'Hum volume', window.EHHum.vol()) +
+      '<div class="row" style="margin-top:12px"><div><b>Tune-in notes</b><div class="muted small">A tone for each colour. This device only.</div></div>' +
+      '<button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">' + (soundOn() ? 'On' : 'Off') + '</button></div>' +
+      volRow('dgvol', 'Note volume', dgVol()) + '<div style="margin-bottom:12px"></div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
       '<button class="pick mini' + (S.set.tut ? ' on' : '') + '" data-act="settut" aria-pressed="' + S.set.tut + '">' + (S.set.tut ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
@@ -1319,7 +1331,7 @@
   function isWide() { return !!(mq && mq.matches); }
   function wideCols() {
     var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
-    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Diary</h2>' + pDiary();
+    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>The hole\'s diary</h2>' + pDiary();
     var R = tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
   }
@@ -1591,8 +1603,14 @@
 
   document.addEventListener('input', function (ev) {
     if (ev.target && ev.target.id === 'uiscale') { try { localStorage.setItem(UIKEY, String(+ev.target.value / 100)); } catch (e) {} applyUi(); }
+    var id = ev.target && ev.target.id;
+    if (id !== 'humvol' && id !== 'dgvol') return;
+    if (id === 'humvol') window.EHHum.setVol(+ev.target.value);
+    else { try { localStorage.setItem(DGVKEY, ev.target.value); } catch (e) {} }
+    $(id + 'val').textContent = ev.target.value + '%';
   });
-  document.addEventListener('pointerdown', function (ev) { if (ev.target && ev.target.id === 'uiscale') uiDrag = true; }, true);
+  document.addEventListener('change', function (ev) { if (ev.target && ev.target.id === 'dgvol') beep(1); });    // hear the new note volume
+  document.addEventListener('pointerdown', function (ev) { if (ev.target && /^(uiscale|humvol|dgvol)$/.test(ev.target.id)) uiDrag = true; }, true);
   window.addEventListener('pointerup', function () { uiDrag = false; });
   window.addEventListener('pointercancel', function () { uiDrag = false; });
   window.addEventListener('resize', applyUi);
