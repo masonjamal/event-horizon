@@ -27,7 +27,7 @@ async def main():
             card = lambda: g.inner_text('[data-bind=autost]')
             out = lambda: g.evaluate("__EH.S.expeds.map(e=>e.rail+':'+e.lead+(e.auto?'*':'')).sort().join()")
             await g.goto(f'http://localhost:{PORT}/index.html?nointro'); await g.wait_for_timeout(800)
-            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.9.3')
+            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.9.3b')
             await g.evaluate(SETUP + ";__EH.S.upg.bay2=true;Object.assign(__EH.S.res,{research:3e7,exotic:300});Math.random=()=>0.99"); await g.wait_for_timeout(700); await clear()
             await go('station')
             check(t + 'rail 3 on the Faculty board', await g.locator('[data-act=upg][data-id=bay3]').count() == 1)

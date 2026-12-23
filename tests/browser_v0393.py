@@ -1,4 +1,4 @@
-"""v0.3.9.3: tutorial tip card, toggle and How to play (390, 1280, 2560)."""
+"""v0.3.9.3b: tutorial tip card, toggle and How to play (390, 1280, 2560)."""
 import asyncio, subprocess, time, os
 from playwright.async_api import async_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PORT = 8806; SHOTS = ROOT + '/tests/shots'

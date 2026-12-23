@@ -8,6 +8,9 @@
   var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = 'https://event-horizon-sync.jamalmillsap99.workers.dev', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   // v0.3.6.1: Screen size slider (PC layout). Stored on this device only (not in the save, so phone and PC can differ). Capped so three columns always fit.
   var UIKEY = 'eh_ui_scale_v1', uiDrag = false;
+  // Frame rate of the scene while in use. Per device, like Screen size. The browser never draws faster than the screen refreshes.
+  var FPSKEY = 'eh_fps_v1', FPS = [['60', '60'], ['120', '120'], ['165', '165'], ['max', 'Max']];
+  function fpsPref() { var v = '60'; try { v = localStorage.getItem(FPSKEY) || '60'; } catch (e) {} return v === '120' || v === '165' || v === 'max' ? v : '60'; }
   var BGKEY = 'eh_scene_bg_v1';      // v0.3.7.1: Background scene (Full / Slow / Pause), this device only, never in the save
   function bgPref() { var m = 'full'; try { m = localStorage.getItem(BGKEY) || 'full'; } catch (e) {} return m === 'slow' || m === 'pause' ? m : 'full'; }
   function uiPref() { var u = 1; try { u = +localStorage.getItem(UIKEY) || 1; } catch (e) {} return Math.max(0.7, Math.min(1.4, u)); }
@@ -968,6 +971,9 @@
       '<button class="pick mini' + (S.set.lite ? ' on' : '') + '" data-act="setlite" aria-pressed="' + S.set.lite + '">' + (S.set.lite ? 'On' : 'Off') + '</button></div>' +
       '<div class="small" style="margin-top:12px"><b>Background scene</b> <span class="muted">when this window is open but not the one you are using (a hidden tab always pauses). Full keeps a stream capture moving. This device only.</span></div><div class="chips">' +
       [['full', 'Full'], ['slow', 'Slow'], ['pause', 'Pause']].map(function (q) { return '<button class="pick mini' + (bgPref() === q[0] ? ' on' : '') + '" data-act="setbg" data-id="' + q[0] + '" aria-pressed="' + (bgPref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="small" style="margin-top:12px"><b>Frame rate</b> <span class="muted">this device only</span></div><div class="row">' +
+      FPS.map(function (q) { return '<button class="pick mini' + (fpsPref() === q[0] ? ' on' : '') + '" data-act="setfps" data-id="' + q[0] + '" aria-pressed="' + (fpsPref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="muted small">Applies while you play; it still slows down when idle. Your screen sets the ceiling. Higher uses more battery.</div>' +
       (isWide() ? '<div class="small" style="margin-top:12px"><b>Screen size</b> <span class="muted">this device only</span> <b id="uival" style="float:right">' + Math.round(uiPref() * 100) + '%</b></div>' +
         '<input type="range" id="uiscale" min="70" max="140" step="5" value="' + Math.round(uiPref() * 100) + '" aria-label="Screen size"><div class="row"><span class="muted small">smaller &larr; 100% = auto &rarr; bigger</span><button class="pick mini" data-act="uireset">Reset</button></div>' : '') +
       '<div class="small" style="margin-top:12px"><b>Repeat trip reserve</b> <span class="muted">never spends below ' + mk(costStr(E.autoReserve(S))) + '</span></div><div class="chips">' +
@@ -1119,6 +1125,7 @@
       case 'setlite': S.set.lite = !S.set.lite; break;
       case 'setbg': try { localStorage.setItem(BGKEY, id); } catch (e) {} if (scene) scene.setBg(bgPref()); break;
       case 'setfmt': S.set.fmt = id; break;
+      case 'setfps': try { localStorage.setItem(FPSKEY, id); } catch (e) {} if (scene) scene.setFps(fpsPref()); break;
       case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
       case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
@@ -1336,7 +1343,7 @@
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
       onView: function (v) { if (scene && scene.onView) scene.onView(v); },
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });
-    syncLite(); scene.setBg(bgPref()); zoomBar();
+    syncLite(); scene.setBg(bgPref()); scene.setFps(fpsPref()); zoomBar();
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;

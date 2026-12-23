@@ -1,4 +1,4 @@
-// v0.3.9.3: tutorial tips.
+// v0.3.9.3b: tutorial tips.
 var E = require('../engine.js'), T = require('../tutorial.js'), fs = require('fs');
 var fails = 0; function ck(n, c) { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) fails++; }
 var s = E.newState();

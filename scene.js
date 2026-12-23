@@ -49,7 +49,7 @@
     var lite = false;                                   // v0.3.1 setting: calm, battery-friendly scene (same as reduced motion)
     var reduce = !!(mq && mq.matches);
     function calm() { reduce = !!(mq && mq.matches) || lite; if (reduce) { sparks.length = 0; trails = {}; pops.length = 0; } }
-    var timer = 0, running = false, lastTs = 0, lastTouch = performance.now(), slow = false, avg = 0;
+    var timer = 0, raf = 0, fps = 60, due = 0, struggling = false, running = false, lastTs = 0, lastTouch = performance.now(), slow = false, avg = 0;
     var ang = 0.9, hot = 0;
     var stats = { frames: 0, ms: 0, maxMs: 0, interval: 0 };
     var SIG_RGB = { debris: '127,240,255', ring: '214,236,255', skirt: '255,93,108' }, sigSeen = null, sigAt = 0;
@@ -478,7 +478,12 @@
       if (reduce) return 1000;
       if (!focused && bgMode === 'slow') return 250;
       var idle = performance.now() - lastTouch;
-      return idle > 300000 ? 250 : idle > 45000 ? 83 : slow ? 66 : 42;
+      if (idle > 300000) return 250;
+      if (idle > 45000) return 83;
+      if (!focused) return slow ? 66 : 42;
+      // in use: the chosen frame rate (1 = every screen refresh); a device that can't keep up is held to 30
+      if (struggling) return 1000 / 30;
+      return fps ? 1000 / fps : 1;
     }
     function frame(ts) {
       if (!running) return;
@@ -488,17 +493,35 @@
       if (paintMs) stats.paints = (stats.paints || 0) + 1;
       stats.frames++; stats.ms += ms; if (ms > stats.maxMs) stats.maxMs = ms;
       avg = avg ? avg * 0.9 + ms * 0.1 : ms;
-      if (avg > 7) slow = true;                        // drawing is costly on this device: fewer frames
+      if (avg > 7) slow = true;                        // drawing is costly on this device: fewer frames when not in use
+      if (avg > 14) struggling = true; else if (avg < 9) struggling = false;
       schedule();
     }
+    // In use: follow the screen's refresh (requestAnimationFrame), skipping refreshes above the chosen rate. Idle or background: a slow timer.
+    function tick(ts) {
+      raf = 0;
+      if (!running || document.hidden) return;
+      var step = interval();
+      if (!step) return;
+      if (step > 40) { schedule(); return; }
+      if (step > 1 && ts < due - 2) { raf = requestAnimationFrame(tick); return; }
+      due = Math.max(due + step, ts);
+      frame(ts);
+    }
     function schedule() {
-      clearTimeout(timer);
+      clearTimeout(timer); if (raf) { cancelAnimationFrame(raf); raf = 0; }
       if (!running || document.hidden) return;
       stats.interval = interval();
       if (!stats.interval) return;
-      timer = setTimeout(function () { if (!document.hidden) requestAnimationFrame(frame); }, stats.interval);
+      if (stats.interval <= 40) raf = requestAnimationFrame(tick);
+      else timer = setTimeout(function () { if (!document.hidden) raf = requestAnimationFrame(function (t) { raf = 0; frame(t); }); }, stats.interval);
     }
-    function touch() { lastTouch = performance.now(); }
+    function touch() {
+      var woke = performance.now() - lastTouch > 45000;
+      lastTouch = performance.now();
+      if (woke && running) schedule();
+    }
+    function setFps(v) { fps = v === 'max' ? 0 : (+v || 60); due = 0; schedule(); }
 
     function start() {
       if (running) return;
@@ -560,7 +583,7 @@
 
     function setBg(m) { bgMode = (m === 'slow' || m === 'pause') ? m : 'full'; schedule(); if (running && interval()) kick(); }
 
-    return { start: start, resize: resize, setLite: setLite, setBg: setBg, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
+    return { start: start, resize: resize, setLite: setLite, setBg: setBg, setFps: setFps, get angle() { return ang; }, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
              get bg() { return bgMode; }, get focused() { return focused; }, get station() { return { x: stPos.x, y: stPos.y }; }, get paintedZoom() { return bgZ; }, redraw: function () { draw(performance.now()); },
              get wide() { return wide; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }
