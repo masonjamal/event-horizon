@@ -221,7 +221,10 @@
       }
       for (i = 0; i < nF; i++) { c.fillStyle = '#5fd39a'; c.beginPath(); c.arc(-2.4 + i * 2.4, -2.4, 1.5, Math.PI, 0); c.fill(); }   // dome per Hydroponics
       if (S.bayBuilt) { c.strokeStyle = '#cfc8ff'; c.lineWidth = 1; c.beginPath(); c.moveTo(3.4, 2.2); c.lineTo(8.8, 5.4); c.stroke(); c.fillStyle = '#fff'; c.fillRect(8.4, 5, 1.3, 1.3); }
-      if (E.bayCap(S) > 1) { c.strokeStyle = '#cfc8ff'; c.beginPath(); c.moveTo(-3.4, 2.2); c.lineTo(-8.8, 5.4); c.stroke(); c.fillStyle = '#fff'; c.fillRect(-9.7, 5, 1.3, 1.3); }
+      for (i = 1; i < E.bayCap(S); i++) {                                                                 // rails 2+: lower left, then upper right and left
+        var rx = i % 2 ? -1 : 1, ry = i < 2 ? 1 : -1, far = i > 3 ? 0.45 : 1;                             // rails 5 and 6 sit flatter
+        c.strokeStyle = '#cfc8ff'; c.beginPath(); c.moveTo(rx * 3.4, ry * 2.2 * far); c.lineTo(rx * 8.8, ry * 5.4 * far); c.stroke(); c.fillStyle = '#fff'; c.fillRect(rx * 9.05 - 0.65, ry * 5.65 * far - 0.65, 1.3, 1.3);
+      }
       c.fillStyle = S.breach ? (blink || reduce ? '#ff5d6c' : '#6d2430') : '#5fd39a'; c.fillRect(1.6, -1.5, 1.2, 1.2);   // status light
       for (i = pops.length - 1; i >= 0; i--) {                                                            // "just built" flash
         var age = ts - pops[i].t0;

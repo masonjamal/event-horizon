@@ -84,7 +84,7 @@ if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
   let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
   ck('first ring takes days (day 2.5 to 7; v0.3.7 milestone doublings make the first days faster)', milestones.ring1 >= 2.5 && milestones.ring1 <= 7);
   ck('ring 5 takes over a week (day 8 to 30; v0.3.8.1: the bot now uses the Workshop, which reaches it around day 9-10)', milestones.ring5 >= 8 && milestones.ring5 <= 30);
-  ck('ring 10 is deep progress (after day 35)', milestones.ring10 > 35 || milestones.ring10 === undefined);
+  ck('ring 10 is deep progress (after day 28; v0.3.9.2: a third rail brings it about a week sooner, 5-seed mean day 35.6 against 42.6)', milestones.ring10 > 28 || milestones.ring10 === undefined);
   ck('first Open Problem within the first two days', milestones['start nohair'] <= 2);
   ck('numbers stay finite', Object.values(s.res).every(isFinite));
   process.exit(bad ? 1 : 0);

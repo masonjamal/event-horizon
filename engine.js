@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.1';
+  var GAME_VERSION = '0.3.9.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -52,6 +52,16 @@
     skirtmap:  { name: 'Skirt Charts',             cost: { research: 3000, exotic: 12 }, req: 'xp:pulse',  fx: 'The Skirt: risk -8%, Strangelet loot x1.5.', blurb: 'A map of the pulse, drawn by people who were not there.' }
   };
   var UPGRADE_IDS = ['sails', 'lens', 'farmvault', 'shield', 'hawking', 'nano', 'gyro', 'penrose', 'bay2', 'ergo', 'ringrelay', 'cryo', 'greenhouse', 'skirtmap'];
+
+  // v0.3.9.2: launch rail ladder. Rail 2 is `bay2` above; rails 3+ are generated here, each dearer (research x10, Strangelets x3).
+  // Capped at half the leads plus one (4 leads = 3 rails, 6 = 4, 8 = 5, 10 = 6), so new Arrivals open the next rung.
+  var RAIL = { max: Math.floor(CREW_IDS.length / 2) + 1, research: 25e6, rGrow: 10, exotic: 250, xGrow: 3 };
+  ['Third', 'Fourth', 'Fifth', 'Sixth'].forEach(function (nth, i) {
+    var n = i + 3;
+    UPGRADES['bay' + n] = { name: nth + ' Launch Rail', cost: { research: RAIL.research * Math.pow(RAIL.rGrow, i), exotic: RAIL.exotic * Math.pow(RAIL.xGrow, i) }, req: 'rail:' + n,
+      fx: ['Three', 'Four', 'Five', 'Six'][i] + ' expeditions at once.', blurb: 'Another door for the crew to leave by.' };
+    UPGRADE_IDS.splice(UPGRADE_IDS.indexOf('bay' + (n - 1)) + 1, 0, 'bay' + n);
+  });
 
   // Orbit radii in Schwarzschild radii. Index 0 = start, higher = closer.
   var ORBITS = [30, 24, 19, 15, 12, 10, 8, 6.5, 5, 4, 3.2, 2.6, 2.1, 1.7];
@@ -413,7 +423,7 @@
     return m;
   }
   function crewHome(s, id) { return s.crew[id].status === 'ready'; }
-  function bayCap(s) { return has(s, 'bay2') ? 2 : 1; }
+  function bayCap(s) { var n = 1; while (has(s, 'bay' + (n + 1))) n++; return n; }      // rails are bought in order
 
   function softSum(x) { return x <= PART_SOFT ? x : PART_SOFT * Math.sqrt(x / PART_SOFT); }
   function partFx(s) {       // summed bonuses (fractions, softcapped), summed catches, tag counts
@@ -488,6 +498,7 @@
     if (!r) return true;
     if (r === 'lab2') return s.bld.lab >= 2;
     if (r === 'farm1') return s.bld.farm >= 1;
+    if (r.indexOf('rail:') === 0) { var n = +r.slice(5); return n <= RAIL.max && has(s, 'bay' + (n - 1)); }
     if (r.indexOf('orbit') === 0) return s.orbit >= parseInt(r.slice(5), 10);
     if (r === 'debris1') return s.trips.debris >= 1;
     if (r === 'ring1') return s.trips.ring >= 1;
@@ -1817,7 +1828,7 @@
     newState: newState, advance: advance, step: step, rates: rates, dilation: dilation, stress: stress, yieldMult: yieldMult, radius: radius,
     buildingCost: buildingCost, milestoneMult: milestoneMult, milestoneNext: milestoneNext, milestonesHit: milestonesHit, moduleRate: moduleRate, orbitCost: orbitCost, canPay: canPay, upgradeVisible: upgradeVisible, upgradeReqMet: upgradeReqMet,
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
-    rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, crewHome: crewHome,
+    rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, RAIL: RAIL, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
     launch: launch, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
