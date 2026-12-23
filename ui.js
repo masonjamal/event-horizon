@@ -9,6 +9,13 @@
   // v0.3.6.1: Screen size slider (PC layout). Stored on this device only (not in the save, so phone and PC can differ). Capped so three columns always fit.
   var UIKEY = 'eh_ui_scale_v1', uiDrag = false;
   // Frame rate of the scene while in use. Per device, like Screen size. The browser never draws faster than the screen refreshes.
+  var THKEY = 'eh_theme_v1';
+  function themePref() { var v = 'dark'; try { v = localStorage.getItem(THKEY) || 'dark'; } catch (e) {} return v === 'light' ? 'light' : 'dark'; }
+  function applyTheme() {
+    var t = themePref(); document.documentElement.setAttribute('data-theme', t);
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'light' ? '#f6f3fb' : '#07060d');
+    if (scene) scene.setTheme(t);
+  }
   var FPSKEY = 'eh_fps_v1', FPS = [['60', '60'], ['120', '120'], ['165', '165'], ['max', 'Max']];
   function fpsPref() { var v = '60'; try { v = localStorage.getItem(FPSKEY) || '60'; } catch (e) {} return v === '120' || v === '165' || v === 'max' ? v : '60'; }
   var BGKEY = 'eh_scene_bg_v1';      // v0.3.7.1: Background scene (Full / Slow / Pause), this device only, never in the save
@@ -1176,6 +1183,8 @@
     var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
     h += '<h2>Settings</h2><div class="card">' +
+      '<div class="small"><b>Theme</b> <span class="muted">this device only</span></div><div class="chips" style="margin-bottom:12px">' +
+      [['dark', 'Dark'], ['light', 'Light']].map(function (q) { return '<button class="pick mini' + (themePref() === q[0] ? ' on' : '') + '" data-act="settheme" data-id="' + q[0] + '" aria-pressed="' + (themePref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
       '<button class="pick mini' + (S.set.tut ? ' on' : '') + '" data-act="settut" aria-pressed="' + S.set.tut + '">' + (S.set.tut ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
@@ -1359,6 +1368,7 @@
       case 'setlite': S.set.lite = !S.set.lite; break;
       case 'setbg': try { localStorage.setItem(BGKEY, id); } catch (e) {} if (scene) scene.setBg(bgPref()); break;
       case 'setfmt': S.set.fmt = id; break;
+      case 'settheme': try { localStorage.setItem(THKEY, id); } catch (e) {} applyTheme(); break;
       case 'setfps': try { localStorage.setItem(FPSKEY, id); } catch (e) {} if (scene) scene.setFps(fpsPref()); break;
       case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
@@ -1579,7 +1589,7 @@
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
       onView: function (v) { if (scene && scene.onView) scene.onView(v); },
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });
-    syncLite(); scene.setBg(bgPref()); scene.setFps(fpsPref()); zoomBar();
+    syncLite(); applyTheme(); scene.setBg(bgPref()); scene.setFps(fpsPref()); zoomBar();
     var now = Date.now(), el = (now - (S.wall || now)) / 1000;
     if (el >= 30) { var rep = E.catchUp(S, now); if (rep.elapsed >= 30) awayReport = rep; }
     S.wall = now;

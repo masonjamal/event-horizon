@@ -13,6 +13,28 @@
   var RING_RGB = { all: '207,233,255', energy: '255,179,71', research: '139,123,255', supplies: '95,211,154' };
   var RING_SHOWN = 36;                                      // only the newest 36 rings get their own line (older ones are just inside)
 
+  // v0.3.9.4 light theme ("dawn"): T() swaps a dark-sky color for its daylight version, C() does the same for bare "r,g,b" triples.
+  // The hole itself stays black. Dark theme colors are untouched.
+  var light = false;
+  var LIGHT = {
+    'rgba(255,225,160,0.95)': 'rgba(255,184,64,1)', 'rgba(255,140,50,0.7)': 'rgba(240,108,24,0.86)', 'rgba(180,60,20,0)': 'rgba(196,72,48,0)',
+    'rgba(4,3,10,0)': 'rgba(120,32,40,0)', 'rgba(4,3,10,0.12)': 'rgba(120,32,40,0.1)', 'rgba(4,3,10,0.72)': 'rgba(120,32,40,0.6)',
+    'rgba(255,170,70,0.5)': 'rgba(255,150,60,0.55)', 'rgba(255,120,40,0.16)': 'rgba(255,140,80,0.22)', 'rgba(255,100,30,0)': 'rgba(255,150,100,0)',
+    'rgba(255,238,200,0.98)': 'rgba(255,170,40,1)', 'rgba(255,190,110,0.85)': 'rgba(242,120,30,0.95)', 'rgba(255,120,50,0.34)': 'rgba(206,70,40,0.55)',
+    'rgba(255,205,130,0.9)': 'rgba(255,170,50,1)', 'rgba(141,135,168,0.2)': 'rgba(90,78,140,0.28)', 'rgba(160,154,190,0.62)': 'rgba(74,66,110,0.85)',
+    'rgba(139,123,255,0.22)': 'rgba(91,70,214,0.4)', 'rgba(255,209,102,0.3)': 'rgba(170,100,0,0.45)', 'rgba(255,209,102,0.55)': 'rgba(170,100,0,0.8)',
+    'rgba(255,224,160,0.6)': 'rgba(130,76,0,0.95)', 'rgba(120,220,255,0.8)': 'rgba(0,112,168,0.85)', 'rgba(150,240,255,0.9)': 'rgba(0,120,150,0.9)',
+    'rgba(150,240,255,0.35)': 'rgba(0,120,150,0.45)', 'rgba(255,209,102,0.25)': 'rgba(196,112,0,0.25)', 'rgba(150,240,255,0.3)': 'rgba(0,130,170,0.25)',
+    'rgba(186,104,200,0.85)': 'rgba(138,48,158,0.9)', '#ffd166': '#c06f00', '#ffffff': '#3a2a86', '#bff4ff': '#007896',
+    '#9aa0c8': '#565d8c', '#6f8fe0': '#3457b8', '#ffd27a': '#d98300', 'rgba(255,255,255,0.4)': 'rgba(255,255,255,0.55)', '#ffb347': '#d96a00',
+    '#8a82c8': '#6a61a8', '#dcd6ff': '#453a8c', '#2b2748': '#efeaff', '#b9b3ee': '#5a50a0', '#7ff0ff': '#8ff4ff', '#5fd39a': '#168558',
+    '#cfc8ff': '#4a3f8f', '#fff': '#2b2358', 'rgba(4,3,10,0.85)': 'rgba(250,246,255,0.9)', 'rgba(127,240,255,0.85)': 'rgba(0,100,130,1)'
+  };
+  var LIGHT_RGB = { '207,233,255': '54,104,168', '255,179,71': '194,104,0', '139,123,255': '91,70,214', '95,211,154': '18,128,84',
+    '127,240,255': '0,128,156', '214,236,255': '64,108,170', '255,93,108': '198,42,61', '255,209,102': '176,104,0', '255,255,255': '58,42,134', '150,240,255': '0,120,150' };
+  function T(s) { return (light && LIGHT[s]) || s; }
+  function C(rgb) { return (light && LIGHT_RGB[rgb]) || rgb; }
+
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function rrect(c, x, y, w, h, r) {
     c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h - r);
@@ -78,14 +100,15 @@
       c.save(); c.translate(mx, my); c.scale(1, 0.28);
       var R = HR * 3.6;
       var dg = c.createRadialGradient(0, 0, rin, 0, 0, R);
-      dg.addColorStop(0, 'rgba(255,225,160,0.95)'); dg.addColorStop(0.35, 'rgba(255,140,50,0.7)'); dg.addColorStop(1, 'rgba(180,60,20,0)');
+      dg.addColorStop(0, T('rgba(255,225,160,0.95)')); dg.addColorStop(0.35, T('rgba(255,140,50,0.7)')); dg.addColorStop(1, T('rgba(180,60,20,0)'));
       c.globalAlpha = alpha; c.fillStyle = dg; ringPath(c, rin, R, a0, a1); c.fill();
       var dark = c.createLinearGradient(-R, 0, R, 0);
-      dark.addColorStop(0, 'rgba(4,3,10,0)'); dark.addColorStop(0.5, 'rgba(4,3,10,0.12)'); dark.addColorStop(1, 'rgba(4,3,10,0.72)');
+      dark.addColorStop(0, T('rgba(4,3,10,0)')); dark.addColorStop(0.5, T('rgba(4,3,10,0.12)')); dark.addColorStop(1, T('rgba(4,3,10,0.72)'));
+      if (light) c.globalCompositeOperation = 'source-atop';      // shade only the disk, never the bright sky
       c.globalAlpha = 1; c.fillStyle = dark; ringPath(c, rin, R, a0, a1); c.fill();
       var lite = c.createLinearGradient(-R, 0, R, 0);
       lite.addColorStop(0, 'rgba(255,205,130,0.42)'); lite.addColorStop(0.5, 'rgba(255,205,130,0)');
-      c.globalCompositeOperation = 'lighter'; c.fillStyle = lite; ringPath(c, rin, R, a0, a1); c.fill();
+      c.globalCompositeOperation = light ? 'source-atop' : 'lighter'; c.fillStyle = lite; ringPath(c, rin, R, a0, a1); c.fill();
       c.restore();
     }
     // ---------- Ring Observatory: painted into the static layer, so a ring costs nothing per frame ----------
@@ -100,15 +123,20 @@
       c.lineCap = 'round';
       for (i = start; i < n; i++) {
         var g = ringGeom(i - start), lv = S.obs.lv[i] || 0, a = 0.3 + 0.4 * Math.min(1, lv / mm);
-        c.strokeStyle = 'rgba(' + RING_RGB[E.ringKind(i)] + ',' + a.toFixed(2) + ')'; c.lineWidth = lv >= mm ? 1.7 : 1.1;
+        c.strokeStyle = 'rgba(' + C(RING_RGB[E.ringKind(i)]) + ',' + a.toFixed(2) + ')'; c.lineWidth = lv >= mm ? 1.7 : 1.1;
         c.beginPath(); c.ellipse(mx, my, g.rx, g.ry, 0, far ? Math.PI : 0, far ? 2 * Math.PI : Math.PI); c.stroke();
       }
     }
     function paintStars() {                         // opaque sky with stars; never moves with the zoom (they are far away)
       stars = stars || document.createElement('canvas'); stars.width = Math.round(W * dpr); stars.height = Math.round(H * dpr);
       var c = stars.getContext('2d'), i; c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.fillStyle = '#04030a'; c.fillRect(0, 0, W, H);
-      for (i = 0; i < 46; i++) { c.fillStyle = 'rgba(255,255,255,' + (0.12 + (i % 5) * 0.06) + ')'; c.fillRect((i * 83.1) % W, (i * 41.9) % H, i % 7 === 0 ? 1.8 : 1.1, i % 7 === 0 ? 1.8 : 1.1); }
+      if (light) {                                      // dawn: lavender up top, warming to peach at the bottom
+        var sky = c.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#cfd0f4'); sky.addColorStop(0.55, '#f0e2f1'); sky.addColorStop(1, '#ffe0c6');
+        c.fillStyle = sky;
+      } else c.fillStyle = '#04030a';
+      c.fillRect(0, 0, W, H);
+      for (i = 0; i < 46; i++) { c.fillStyle = light ? 'rgba(84,66,150,' + (0.16 + (i % 5) * 0.07) + ')' : 'rgba(255,255,255,' + (0.12 + (i % 5) * 0.06) + ')'; c.fillRect((i * 83.1) % W, (i * 41.9) % H, i % 7 === 0 ? 1.8 : 1.1, i % 7 === 0 ? 1.8 : 1.1); }
     }
     function paintWin() {                           // window onto the station interior (the cats live here); fixed on the screen, never zoomed
       var ww = 58, wh = 36, wx = 8, wy = H - wh - 8, c, g;
@@ -136,31 +164,31 @@
       c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - vx * z), dpr * (H / 2 - vy * z));
       var mx = W / 2, my = H / 2, i;
       if (wide) {                                   // orbit radius rings: faint dashed lines, one per marker radius (Rs = horizon radius)
-        c.save(); c.setLineDash([2 / z, 5 / z]); c.lineWidth = 1 / z; c.strokeStyle = 'rgba(141,135,168,0.2)';
+        c.save(); c.setLineDash([2 / z, 5 / z]); c.lineWidth = 1 / z; c.strokeStyle = T('rgba(141,135,168,0.2)');
         for (i = 0; i < OV_R.length; i++) { var ox0 = orbitX(OV_R[i]); c.beginPath(); c.ellipse(mx, my, ox0, ox0 * 0.28, 0, 0, TAU); c.stroke(); }
         c.restore();
       }
       var g = c.createRadialGradient(mx, my, HR * 0.9, mx, my, HR * 4.4);
-      g.addColorStop(0, 'rgba(255,170,70,0.5)'); g.addColorStop(0.4, 'rgba(255,120,40,0.16)'); g.addColorStop(1, 'rgba(255,100,30,0)');
+      g.addColorStop(0, T('rgba(255,170,70,0.5)')); g.addColorStop(0.4, T('rgba(255,120,40,0.16)')); g.addColorStop(1, T('rgba(255,100,30,0)'));
       c.fillStyle = g; c.beginPath(); c.arc(mx, my, HR * 4.4, 0, TAU); c.fill();
       paintDisk(c, mx, my, Math.PI, TAU, HR * 1.05, 0.55);                    // far half of the disk (mostly hidden behind the hole)
       paintRings(c, mx, my, S, true);
       c.fillStyle = '#000'; c.beginPath(); c.arc(mx, my, HR, 0, TAU); c.fill();       // the hole
       // light from the far side of the disk, bent up and over the top of the hole (and a faint copy underneath)
       var lg = c.createLinearGradient(mx - HR * 1.5, 0, mx + HR * 1.5, 0);
-      lg.addColorStop(0, 'rgba(255,238,200,0.98)'); lg.addColorStop(0.5, 'rgba(255,190,110,0.85)'); lg.addColorStop(1, 'rgba(255,120,50,0.34)');
+      lg.addColorStop(0, T('rgba(255,238,200,0.98)')); lg.addColorStop(0.5, T('rgba(255,190,110,0.85)')); lg.addColorStop(1, T('rgba(255,120,50,0.34)'));
       c.lineCap = 'round'; c.strokeStyle = lg;
       c.globalAlpha = 0.2; c.lineWidth = 9; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
       c.globalAlpha = 0.95; c.lineWidth = 3.2; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
       c.globalAlpha = 0.34; c.lineWidth = 1.3; c.beginPath(); c.arc(mx, my, HR * 1.78, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
       c.globalAlpha = 0.42; c.lineWidth = 1.5; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 0.14, Math.PI * 0.86); c.stroke();
       c.globalAlpha = 1;
-      c.strokeStyle = 'rgba(255,205,130,0.9)'; c.lineWidth = 1.4; c.beginPath(); c.arc(mx, my, HR + 1, 0, TAU); c.stroke();     // photon ring
+      c.strokeStyle = T('rgba(255,205,130,0.9)'); c.lineWidth = 1.4; c.beginPath(); c.arc(mx, my, HR + 1, 0, TAU); c.stroke();     // photon ring
       paintDisk(c, mx, my, 0, Math.PI, HR * 0.98, 1);                            // near half of the disk, crossing in front of the hole
       paintRings(c, mx, my, S, false);
       if (wide) {                                   // labels are drawn in screen space (fixed text size), at the right place for the current view
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillStyle = 'rgba(160,154,190,0.62)';
+        c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'bottom'; c.textAlign = 'center'; c.fillStyle = T('rgba(160,154,190,0.62)');
         var lastLx = 1e9, ly = (my - vy) * z + H / 2 - 2;                 // outermost first; skip a label that would sit on top of the one outside it
         for (i = OV_R.length - 1; i >= 0; i--) {
           var lx = (Math.min(mx + orbitX(OV_R[i]), W - 14) - vx) * z + W / 2;
@@ -188,7 +216,7 @@
     function drawTrail(c, key, rgb) {
       var t = trails[key]; if (!t || t.length < 2) return;
       c.lineWidth = 1.3 / Math.max(1, vz * 0.6); c.lineCap = 'round';
-      for (var i = 1; i < t.length; i++) { c.strokeStyle = 'rgba(' + rgb + ',' + (0.55 * i / t.length).toFixed(2) + ')'; c.beginPath(); c.moveTo(t[i - 1].x, t[i - 1].y); c.lineTo(t[i].x, t[i].y); c.stroke(); }
+      for (var i = 1; i < t.length; i++) { c.strokeStyle = 'rgba(' + C(rgb) + ',' + (0.55 * i / t.length).toFixed(2) + ')'; c.beginPath(); c.moveTo(t[i - 1].x, t[i - 1].y); c.lineTo(t[i].x, t[i].y); c.stroke(); }
     }
     function drawLine(c, x0, y0, x1, y1, sag, color, dash) {
       c.strokeStyle = color; c.lineWidth = 1 / vz; if (dash) c.setLineDash(dash);
@@ -205,31 +233,31 @@
       var k = behind ? 0.9 : 1.08, blink = !reduce && Math.sin(ts / 380) > 0;
       c.save(); c.translate(x, y); c.scale(k, k); c.globalAlpha = behind ? 0.75 : 1;
       var reach = 5 + Math.ceil(nC / 2) * 3.4;
-      c.fillStyle = '#9aa0c8'; c.fillRect(-reach, -0.5, reach * 2, 1);                                   // truss
+      c.fillStyle = T('#9aa0c8'); c.fillRect(-reach, -0.5, reach * 2, 1);                                   // truss
       for (i = 0; i < nC; i++) {                                                                          // a sail per Collector (up to 8)
         var px = (i % 2 ? 1 : -1) * (5 + (i >> 1) * 3.4);
-        c.fillStyle = S.upg.sails ? '#ffd27a' : '#6f8fe0'; c.fillRect(px - 1.2, -4.4, 2.4, 8.8);
-        c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(px - 1.2, -4.4, 2.4, 1.1);
-        if (blink === (i % 2 === 0)) { c.fillStyle = '#ffb347'; c.fillRect(px - 0.5, 4.6, 1, 1); }       // tip light
+        c.fillStyle = S.upg.sails ? T('#ffd27a') : T('#6f8fe0'); c.fillRect(px - 1.2, -4.4, 2.4, 8.8);
+        c.fillStyle = T('rgba(255,255,255,0.4)'); c.fillRect(px - 1.2, -4.4, 2.4, 1.1);
+        if (blink === (i % 2 === 0)) { c.fillStyle = T('#ffb347'); c.fillRect(px - 0.5, 4.6, 1, 1); }       // tip light
       }
-      c.fillStyle = behind ? '#8a82c8' : '#dcd6ff'; c.fillRect(-3.4, -2.4, 6.8, 4.8);                    // hub
-      c.fillStyle = '#2b2748'; c.fillRect(-1.8, -1.2, 3.6, 2.4);
+      c.fillStyle = behind ? T('#8a82c8') : T('#dcd6ff'); c.fillRect(-3.4, -2.4, 6.8, 4.8);                    // hub
+      c.fillStyle = T('#2b2748'); c.fillRect(-1.8, -1.2, 3.6, 2.4);
       for (i = 0; i < nL; i++) {                                                                          // a lit pod per Lab (up to 5)
         var lx = -(nL - 1) * 1.45 + i * 2.9;
-        c.fillStyle = '#b9b3ee'; c.fillRect(lx - 1.1, 2.4, 2.2, 2.7);
-        if (reduce || Math.sin(ts / 430 + i * 1.9) > -0.25) { c.fillStyle = '#7ff0ff'; c.fillRect(lx - 0.5, 3.2, 1, 1.1); }
+        c.fillStyle = T('#b9b3ee'); c.fillRect(lx - 1.1, 2.4, 2.2, 2.7);
+        if (reduce || Math.sin(ts / 430 + i * 1.9) > -0.25) { c.fillStyle = T('#7ff0ff'); c.fillRect(lx - 0.5, 3.2, 1, 1.1); }
       }
-      for (i = 0; i < nF; i++) { c.fillStyle = '#5fd39a'; c.beginPath(); c.arc(-2.4 + i * 2.4, -2.4, 1.5, Math.PI, 0); c.fill(); }   // dome per Hydroponics
-      if (S.bayBuilt) { c.strokeStyle = '#cfc8ff'; c.lineWidth = 1; c.beginPath(); c.moveTo(3.4, 2.2); c.lineTo(8.8, 5.4); c.stroke(); c.fillStyle = '#fff'; c.fillRect(8.4, 5, 1.3, 1.3); }
+      for (i = 0; i < nF; i++) { c.fillStyle = T('#5fd39a'); c.beginPath(); c.arc(-2.4 + i * 2.4, -2.4, 1.5, Math.PI, 0); c.fill(); }   // dome per Hydroponics
+      if (S.bayBuilt) { c.strokeStyle = T('#cfc8ff'); c.lineWidth = 1; c.beginPath(); c.moveTo(3.4, 2.2); c.lineTo(8.8, 5.4); c.stroke(); c.fillStyle = T('#fff'); c.fillRect(8.4, 5, 1.3, 1.3); }
       for (i = 1; i < E.bayCap(S); i++) {                                                                 // rails 2+: lower left, then upper right and left
         var rx = i % 2 ? -1 : 1, ry = i < 2 ? 1 : -1, far = i > 3 ? 0.45 : 1;                             // rails 5 and 6 sit flatter
-        c.strokeStyle = '#cfc8ff'; c.beginPath(); c.moveTo(rx * 3.4, ry * 2.2 * far); c.lineTo(rx * 8.8, ry * 5.4 * far); c.stroke(); c.fillStyle = '#fff'; c.fillRect(rx * 9.05 - 0.65, ry * 5.65 * far - 0.65, 1.3, 1.3);
+        c.strokeStyle = T('#cfc8ff'); c.beginPath(); c.moveTo(rx * 3.4, ry * 2.2 * far); c.lineTo(rx * 8.8, ry * 5.4 * far); c.stroke(); c.fillStyle = T('#fff'); c.fillRect(rx * 9.05 - 0.65, ry * 5.65 * far - 0.65, 1.3, 1.3);
       }
-      c.fillStyle = S.breach ? (blink || reduce ? '#ff5d6c' : '#6d2430') : '#5fd39a'; c.fillRect(1.6, -1.5, 1.2, 1.2);   // status light
+      c.fillStyle = S.breach ? (blink || reduce ? '#ff5d6c' : '#6d2430') : T('#5fd39a'); c.fillRect(1.6, -1.5, 1.2, 1.2);   // status light
       for (i = pops.length - 1; i >= 0; i--) {                                                            // "just built" flash
         var age = ts - pops[i].t0;
         if (age > 650) { pops.splice(i, 1); continue; }
-        c.strokeStyle = 'rgba(255,255,255,' + (0.8 * (1 - age / 650)).toFixed(2) + ')'; c.lineWidth = 1;
+        c.strokeStyle = (light ? 'rgba(58,42,134,' : 'rgba(255,255,255,') + (0.8 * (1 - age / 650)).toFixed(2) + ')'; c.lineWidth = 1;
         c.beginPath(); c.arc(0, 0, 5 + age / 650 * 14, 0, TAU); c.stroke();
       }
       c.restore();
@@ -294,7 +322,7 @@
         var k = CLUMPS[i], th = k.ph + hot * k.w, sn = Math.sin(th), co = Math.cos(th), x = mx + co * k.rho, y = my + sn * k.rho * 0.28;
         if (sn < 0 && (x - mx) * (x - mx) + (y - my) * (y - my) < HR * HR * 0.96) continue;
         var b = 0.35 + 0.65 * (0.5 - 0.5 * co);
-        c.fillStyle = 'rgba(255,' + (190 + 50 * b | 0) + ',' + (110 + 90 * b | 0) + ',' + ((sn < 0 ? 0.45 : 0.9) * b).toFixed(2) + ')';
+        c.fillStyle = 'rgba(255,' + (190 + 50 * b - (light ? 30 : 0) | 0) + ',' + (110 + 90 * b - (light ? 70 : 0) | 0) + ',' + ((sn < 0 ? 0.45 : 0.9) * b).toFixed(2) + ')';
         c.beginPath(); c.arc(x, y, k.sz, 0, TAU); c.fill();
       }
 
@@ -305,7 +333,7 @@
         gR = ringGeom(j - startR);
         var th = (j * 2.1 + beadT * 0.42 * Math.pow(64 / gR.rx, 1.5)) % TAU, bx = mx + Math.cos(th) * gR.rx, by = my + Math.sin(th) * gR.ry;
         if (Math.sin(th) < 0 && Math.hypot(bx - mx, by - my) < HR * 1.9) continue;     // behind the hole
-        c.fillStyle = 'rgba(' + RING_RGB[E.ringKind(j)] + ',0.9)'; c.beginPath(); c.arc(bx, by, 1.5, 0, TAU); c.fill();
+        c.fillStyle = 'rgba(' + C(RING_RGB[E.ringKind(j)]) + ',0.9)'; c.beginPath(); c.arc(bx, by, 1.5, 0, TAU); c.fill();
       }
       if (seenRings >= 0 && !reduce) {
         if (nR > seenRings) ringPops.push({ i: nR - 1, t0: ts, big: 1 });
@@ -316,11 +344,11 @@
         var rp = ringPops[j], age = ts - rp.t0, life = rp.big ? 900 : 500;
         if (age > life || rp.i < startR) { ringPops.splice(j, 1); continue; }
         gR = ringGeom(rp.i - startR);
-        c.strokeStyle = 'rgba(' + RING_RGB[E.ringKind(rp.i)] + ',' + (0.9 * (1 - age / life)).toFixed(2) + ')'; c.lineWidth = rp.big ? 3 : 2;
+        c.strokeStyle = 'rgba(' + C(RING_RGB[E.ringKind(rp.i)]) + ',' + (0.9 * (1 - age / life)).toFixed(2) + ')'; c.lineWidth = rp.big ? 3 : 2;
         c.beginPath(); c.ellipse(mx, my, gR.rx, gR.ry, 0, 0, TAU); c.stroke();
       }
 
-      c.strokeStyle = 'rgba(139,123,255,0.22)'; c.lineWidth = 1 / z; c.beginPath(); c.ellipse(mx, my, ox, oy, 0, 0, TAU); c.stroke();
+      c.strokeStyle = T('rgba(139,123,255,0.22)'); c.lineWidth = 1 / z; c.beginPath(); c.ellipse(mx, my, ox, oy, 0, 0, TAU); c.stroke();
 
       // stranded crew: dots near the horizon that get redder and slower the longer they are stuck
       var live = {}, dotAt = {};
@@ -329,7 +357,7 @@
         if (!reduce) d.a += dt * 1.8 * (1 - 0.9 * kk);
         var R = HR * 1.95 + idx * 7, dx = mx + Math.cos(d.a) * R, dy = my + Math.sin(d.a) * R * 0.5;
         dotAt[st.id] = { x: dx, y: dy }; live['d' + st.id] = 1;
-        var pa = reduce ? 0.8 : 0.5 + 0.5 * Math.sin(ts / (260 + 900 * kk)), rgb = (255 - 35 * kk | 0) + ',' + (236 - 212 * kk | 0) + ',' + (200 - 160 * kk | 0);
+        var pa = reduce ? 0.8 : 0.5 + 0.5 * Math.sin(ts / (260 + 900 * kk)), rgb = light ? (150 + 40 * kk | 0) + ',' + (96 - 70 * kk | 0) + ',' + (20 + 20 * kk | 0) : (255 - 35 * kk | 0) + ',' + (236 - 212 * kk | 0) + ',' + (200 - 160 * kk | 0);
         c.fillStyle = 'rgba(' + rgb + ',' + (0.14 + 0.2 * pa).toFixed(2) + ')'; c.beginPath(); c.arc(dx, dy, 5.5, 0, TAU); c.fill();
         c.fillStyle = 'rgb(' + rgb + ')'; c.beginPath(); c.arc(dx, dy, 2.5, 0, TAU); c.fill();
         c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 0.8; c.beginPath(); c.arc(dx, dy, 2.9, 0, TAU); c.stroke();
@@ -340,14 +368,14 @@
         c.save(); c.lineWidth = 1 / z;
         S.expeds.forEach(function (e) {
           var rch = REACH[e.dest] || 0.6, ex = sx + (mx - sx) * rch, ey = sy + (my - sy) * rch;
-          c.strokeStyle = 'rgba(255,209,102,0.3)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
-          c.fillStyle = 'rgba(255,209,102,0.55)'; c.fillRect(ex - 1.5 / z, ey - 1.5 / z, 3 / z, 3 / z);
+          c.strokeStyle = T('rgba(255,209,102,0.3)'); c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
+          c.fillStyle = T('rgba(255,209,102,0.55)'); c.fillRect(ex - 1.5 / z, ey - 1.5 / z, 3 / z, 3 / z);
         });
         c.setTransform(dpr, 0, 0, dpr, 0, 0);                            // names: screen space, fixed text size
         c.font = '9px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
         S.expeds.forEach(function (e) {
           var rch = REACH[e.dest] || 0.6, ex = sx + (mx - sx) * rch, ey = sy + (my - sy) * rch, ps = (ex - vx) * z + W / 2, pt = (ey - vy) * z + H / 2;
-          if (Math.hypot(ex - sx, ey - sy) * z > 56 && ps > -40 && ps < W + 40 && pt > -10 && pt < H + 10) { c.fillStyle = 'rgba(255,224,160,0.6)'; c.textAlign = ex > mx ? 'left' : 'right'; c.fillText(DEST_TAG[e.dest] || '', ps + (ex > mx ? 6 : -6), pt + (ey > my ? 8 : -8)); }
+          if (Math.hypot(ex - sx, ey - sy) * z > 56 && ps > -40 && ps < W + 40 && pt > -10 && pt < H + 10) { c.fillStyle = T('rgba(255,224,160,0.6)'); c.textAlign = ex > mx ? 'left' : 'right'; c.fillText(DEST_TAG[e.dest] || '', ps + (ex > mx ? 6 : -6), pt + (ey > my ? 8 : -8)); }
         });
         c.restore();
       }
@@ -357,9 +385,9 @@
         var pp = probePos(p, sx, sy, mx, my, REACH[e.dest] || 0.6, (e.id % 2 ? 1 : -1) * 7);
         if (!reduce) pushTrail(key, pp.x, pp.y, 18);
         drawTrail(c, key, '255,209,102');
-        if (e.tether) drawLine(c, sx, sy, pp.x, pp.y, 4 + 5 * (1 - pp.q), 'rgba(120,220,255,0.8)', [3, 2]);
-        drawProbe(c, pp.x, pp.y, '#ffd166', 'rgba(255,209,102,0.25)');
-        if (e.shield) { c.strokeStyle = 'rgba(186,104,200,0.85)'; c.lineWidth = 1; c.beginPath(); c.arc(pp.x, pp.y, 3.9, 0, TAU); c.stroke(); }
+        if (e.tether) drawLine(c, sx, sy, pp.x, pp.y, 4 + 5 * (1 - pp.q), T('rgba(120,220,255,0.8)'), [3, 2]);
+        drawProbe(c, pp.x, pp.y, T('#ffd166'), T('rgba(255,209,102,0.25)'));
+        if (e.shield) { c.strokeStyle = T('rgba(186,104,200,0.85)'); c.lineWidth = 1; c.beginPath(); c.arc(pp.x, pp.y, 3.9, 0, TAU); c.stroke(); }
       });
       // rescues: a rescuer heads for the stranded dot
       S.strand.forEach(function (st) {
@@ -369,9 +397,9 @@
         var pp = probePos(p, sx, sy, tg.x, tg.y, 1, 5);
         if (!reduce) pushTrail(key, pp.x, pp.y, r.method === 'dive' ? 26 : 16);
         drawTrail(c, key, r.method === 'dive' ? '255,255,255' : '150,240,255');
-        if (r.method === 'tether') drawLine(c, sx, sy, pp.x, pp.y, 5, 'rgba(150,240,255,0.9)', null);
-        else if (r.method === 'probe') drawLine(c, sx, sy, pp.x, pp.y, 5, 'rgba(150,240,255,0.35)', [1, 3]);
-        drawProbe(c, pp.x, pp.y, r.method === 'dive' ? '#ffffff' : '#bff4ff', 'rgba(150,240,255,0.3)');
+        if (r.method === 'tether') drawLine(c, sx, sy, pp.x, pp.y, 5, T('rgba(150,240,255,0.9)'), null);
+        else if (r.method === 'probe') drawLine(c, sx, sy, pp.x, pp.y, 5, T('rgba(150,240,255,0.35)'), [1, 3]);
+        drawProbe(c, pp.x, pp.y, r.method === 'dive' ? T('#ffffff') : T('#bff4ff'), T('rgba(150,240,255,0.3)'));
       });
       for (var key in trails) if (!live[key]) delete trails[key];
       for (var dk in dots) if (!live['d' + dk]) delete dots[dk];
@@ -388,11 +416,11 @@
       sigSeen = sn2;
       if (sigc && sigAt && ts - sigAt < 2000) {
         var srgb = SIG_RGB[sigc.src] || SIG_RGB.debris, wx = sigc.src === 'skirt' ? 1.7 : 1;
-        if (reduce) { c.fillStyle = 'rgba(' + srgb + ',0.22)'; c.beginPath(); c.arc(sx, sy, 14, 0, TAU); c.fill(); }
+        if (reduce) { c.fillStyle = 'rgba(' + C(srgb) + ',0.22)'; c.beginPath(); c.arc(sx, sy, 14, 0, TAU); c.fill(); }
         else for (var q = 0; q < 3; q++) {
           var u = (ts - sigAt - q * 320) / 1300;
           if (u <= 0 || u >= 1) continue;
-          c.strokeStyle = 'rgba(' + srgb + ',' + (0.6 * (1 - u)).toFixed(2) + ')'; c.lineWidth = 1.2;
+          c.strokeStyle = 'rgba(' + C(srgb) + ',' + (0.6 * (1 - u)).toFixed(2) + ')'; c.lineWidth = 1.2;
           c.beginPath(); c.ellipse(sx, sy, (6 + 46 * u) * wx, 6 + 46 * u, 0, 0, TAU); c.stroke();
         }
       }
@@ -403,8 +431,8 @@
           c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
           c.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif'; c.textBaseline = 'middle';
           var tx = clamp(pxs, 48, W - 48), ty = pys + (sy > my ? 14 : -14) * Math.min(z, 3);     // centered on the station, on the side away from the hole (trips head toward it)
-          c.textAlign = 'center'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(4,3,10,0.85)'; c.strokeText(dilTxt, tx, ty);
-          c.fillStyle = 'rgba(127,240,255,0.85)'; c.fillText(dilTxt, tx, ty);
+          c.textAlign = 'center'; c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = T('rgba(4,3,10,0.85)'); c.strokeText(dilTxt, tx, ty);
+          c.fillStyle = T('rgba(127,240,255,0.85)'); c.fillText(dilTxt, tx, ty);
           c.restore();
         }
       }
@@ -422,7 +450,7 @@
         if (sp.life <= 0 || reduce) { sparks.splice(i, 1); continue; }
         sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.vy += 30 * dt;
         var f = sp.life / sp.max;
-        c.fillStyle = f > 0.5 ? 'rgba(255,240,190,' + f.toFixed(2) + ')' : 'rgba(255,110,60,' + (f * 1.6).toFixed(2) + ')';
+        c.fillStyle = f > 0.5 ? (light ? 'rgba(214,120,0,' : 'rgba(255,240,190,') + f.toFixed(2) + ')' : 'rgba(255,110,60,' + (f * 1.6).toFixed(2) + ')';
         c.fillRect(sp.x, sp.y, 1.5, 1.5);
       }
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -581,9 +609,11 @@
     }
     function setLite(v) { lite = !!v; calm(); draw(performance.now()); schedule(); }
 
+    function setTheme(t) { var v = t === 'light'; if (v === light) return; light = v; bgKey = ''; if (W && H) { paintStars(); draw(performance.now()); } }
+
     function setBg(m) { bgMode = (m === 'slow' || m === 'pause') ? m : 'full'; schedule(); if (running && interval()) kick(); }
 
-    return { start: start, resize: resize, setLite: setLite, setBg: setBg, setFps: setFps, get angle() { return ang; }, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
+    return { start: start, resize: resize, setLite: setLite, setBg: setBg, setFps: setFps, setTheme: setTheme, get theme() { return light ? 'light' : 'dark'; }, get angle() { return ang; }, preset: setPreset, reset: resetView, setTrack: setTrack, view: viewState,
              get bg() { return bgMode; }, get focused() { return focused; }, get station() { return { x: stPos.x, y: stPos.y }; }, get paintedZoom() { return bgZ; }, redraw: function () { draw(performance.now()); },
              get wide() { return wide; }, get stats() { return stats; }, get reduced() { return reduce; }, get interval() { return interval(); } };
   }

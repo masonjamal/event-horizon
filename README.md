@@ -66,6 +66,8 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 - Tests: `tests/unit_v033.mjs` (Worker with in-memory KV + two simulated devices), `tests/browser_v033.py` (phone and desktop contexts against `tests/dev_worker.mjs`, the real Worker code).
 
 ## Version history
+
+- **0.3.9.4** light theme ("dawn"): More > Settings > Theme, Dark (default) or Light, stored per device (`eh_theme_v1`). Scene gets a lavender-to-peach sky; the hole stays black. No save schema change.
 - **0.3.9.3e** hotfix: fewer accidental taps on touch screens (a touch that moves or scrolls does nothing; hold buttons wait a moment, quick taps act on release; sliders and the lever move only from the handle), and the Console launch switch sends every free rail at once with its saved trip, lead and kits, naming any it skips. No schema bump. Backup: branch `backup-v0.3.9.3d`.
 - **0.3.9.3c** Console add-ons: hold to repair, launch switch with a safety cover, radio tuning dial, vent valve, intercom, night lights, red alert, sonar ping, a cat button, S Pen pressure and hover help. No schema bump (`con`, `oc.vent` added). Backup: branch `backup-v0.3.9.3b`.
 - **0.3.9.2** launch rail ladder: rail 3 and up after the Second Launch Rail (research x10 and Strangelets x3 per rung), capped at half the leads plus one (3 rails with 4 leads). Repeat last trip covers every rail. No schema change. Backup of the previous version: branch `backup-v0.3.9.1`.
