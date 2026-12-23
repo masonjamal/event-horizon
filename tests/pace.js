@@ -4,12 +4,14 @@ const EH = require('../engine.js');
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const DAYS = +(process.argv[2] || 30), SCALE = +(process.argv[3] || 1), POLICY = process.argv[4] || 'mixed';
 const rng = mulberry(+(process.env.SEED || 7)), s = EH.newState();
+if (process.env.TUNE) Object.assign(EH.LONG, JSON.parse(process.env.TUNE));
 const WORKSHOP = process.env.WS !== '0';      // WS=0 gives the old bot (no Workshop, no Overclock)
 const SESSIONS = [15 * 60 * SCALE, 45 * 60 * SCALE];            // live seconds per session
 const GAPS = [8 * 3600, 15 * 3600];                              // away seconds (the second one is capped at 12 h)
 const CHOICE = ['nohair', 'area', 'censor', 'bekenstein', 'thermo', 'weak', 'paradox', 'holo', 'erepr'];
 const milestones = {}; const mark = (k) => { if (milestones[k] === undefined) milestones[k] = s.clock / 86400; };
 
+let sessLen = 0;
 function botSecond(sec) {
   if (sec < 240 && s.clock < 600) for (let i = 0; i < 3; i++) EH.scoop(s);
   for (let g = 0; g < 8; g++) {
@@ -22,11 +24,13 @@ function botSecond(sec) {
   for (const id of EH.XP_IDS) if (EH.xpCanStart(s, id).ok) EH.startExperiment(s, id);
   if (s.ev.pending) { const cs = EH.eventChoices(s).filter(c => c.can); const c = cs[Math.floor(rng() * cs.length)]; if (c) EH.chooseEvent(s, c.id, rng); }
   if (s.flags.signal && !s.bayBuilt) EH.buildBay(s);
-  if (s.hull > 70) EH.orbitCloser(s);
+  if (s.hull > 70 && process.env.ORBIT !== 'far') EH.orbitCloser(s);
   if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
     for (const d of EH.DEST_IDS.filter(d => EH.destUnlocked(s, d)).reverse()) {
       const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
-      if (leads.length && EH.launch(s, d, leads[0], { tether: s.res.supplies > 60 }).ok) break;
+      // v0.3.12.1: LEN=long sends the longest run mastery allows (LEN=away only as the session ends); ORBIT=far stays at the start orbit
+      const lv = process.env.LEN === 'long' || (process.env.LEN === 'away' && sec > sessLen - 30) ? EH.destLevel(s, d) : 0;
+      if (leads.length && EH.launch(s, d, leads[0], { tether: s.res.supplies > 60 }, undefined, false, lv).ok) break;
     }
   }
   for (const st of s.strand) if (!st.rescue) {
@@ -72,6 +76,7 @@ console.log('policy', POLICY, 'sessions', SESSIONS.map(x => x / 60 + 'm').join('
 console.log('day  rings micro probs front  R/s       E/s      Xtot  R-stock    nextRing(R,X)   nextMicro(R)');
 for (let day = 1; day <= DAYS; day++) {
   for (let k = 0; k < 2; k++) {
+    sessLen = SESSIONS[k];
     for (let t = 0; t < SESSIONS[k]; t++) { botSecond(t); EH.advance(s, 1, rng); s.queue.length = 0; }
     EH.advance(s, Math.min(GAPS[k], 12 * 3600), rng, { offline: true }); s.queue.length = 0;
   }

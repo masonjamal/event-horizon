@@ -14,9 +14,9 @@ ck('ring and Open Problem costs are untouched', E.ringCost(0).research === 16000
 
 // trip pay
 ck('fresh station: trips pay the old amounts', E.tripLoot(poor, 'skirt', 'vik').res.join() === '40,70' && E.tripLoot(poor, 'debris', 'vik').sup.join() === '8,14');
-const L = E.tripLoot(s, 'skirt', 'vik'), mid = (L.res[0] + L.res[1]) / 2;
-ck('Skirt research averages 1.25 min of output', Math.abs(mid / (out('research') * 75) - 1) < 0.01, [mid, out('research')]);
-ck('materials and Strangelets do not scale with income', E.tripLoot(s, 'debris', 'vik').scrap.join() === E.tripLoot(poor, 'debris', 'vik').scrap.join() && L.exo.max === E.tripLoot(poor, 'skirt', 'vik').exo.max);
+const s0 = rich(); s0.orbit = 0; const L = E.tripLoot(s0, 'skirt', 'vik'), mid = (L.res[0] + L.res[1]) / 2;
+ck('Skirt research averages 1.25 min of output', Math.abs(mid / (E.output(s0, 'research') * 75) - 1) < 0.01, [mid, E.output(s0, 'research')]);
+ck('materials and Strangelets do not scale with income', E.tripLoot(s0, 'debris', 'vik').scrap.join() === E.tripLoot(poor, 'debris', 'vik').scrap.join() && L.exo.max === E.tripLoot(poor, 'skirt', 'vik').exo.max);
 const u = rich(); E.launch(u, 'skirt', 'vik'); const locked = u.expeds[0].pay.research; u.orbit = 0; u.bld.lab = 1;
 const r0 = u.res.research; E.advance(u, 91, () => 0.99); ck('pay is locked in at launch', u.res.research - r0 >= Math.round(40 * locked) , [u.res.research - r0, locked]);
 const old = rich(); E.launch(old, 'ring', 'vik'); delete old.expeds[0].pay; E.advance(old, 61, () => 0.99); ck('a trip already out in an old save still resolves', old.expeds.length === 0);

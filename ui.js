@@ -24,7 +24,7 @@
   function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
-  var sel = { oc: 'energy', orbit: null, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, raw: false, resc: {} };
+  var sel = { oc: 'energy', orbit: null, len: 0, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, raw: false, resc: {} };
   var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
@@ -177,7 +177,7 @@
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
       case 'launch': return !!sel.lead && E.crewHome(S, sel.lead) && E.destUnlocked(S, sel.dest) && S.expeds.length < E.bayCap(S) &&
-        E.canPay(S, E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S)));
+        E.canPay(S, E.tripCost(S, sel.dest, sel.lead, gearSel(), selLen()));
       case 'resc': var r = sel.resc[p[1]]; return !!r && E.crewHome(S, r) && E.canPay(S, E.rescueCost(S, p[2]));
       case 'hullkit': return E.hullKitCan(S).ok;
       case 'dec': return S.res.research >= E.decodeCost(S);
@@ -195,6 +195,7 @@
     }
     return true;
   }
+  function selLen() { return E.riskUnknown(S, sel.dest) ? 0 : Math.min(sel.len, E.destLevel(S, sel.dest)); }
   function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); g.raw = sel.raw; return g; }
   function clearGear() { E.GEAR_IDS.forEach(function (id) { sel[id] = false; }); sel.raw = false; }
   function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
@@ -209,7 +210,7 @@
   function riskText(r) { return pct(r) + ' risk'; }
   function planText(p) {
     var g = E.GEAR_IDS.filter(function (id) { return p.gear[id]; }).map(function (id) { return E.GEAR[id].name; });
-    return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '') + (p.gear.raw ? ', raw' : '');
+    return E.CREW[p.lead].name + ' \u2192 ' + E.DESTS[p.dest].name + (g.length ? ' with ' + g.join(', ') : '') + (p.gear.raw ? ', raw' : '') + (p.len ? ', ' + fmtTime(E.tripDur(S, p.dest, p.len)) + ' run' : '');
   }
   // v0.3.9.3e: one line per free rail under the launch switch, then what the last flip did
   function switchText() {
@@ -219,7 +220,7 @@
     if (!rows.length) return 'Every rail is busy.';
     return rows.map(function (w) {
       var p = w.plan;
-      return 'Rail ' + (w.rail + 1) + ': ' + (p ? planText(p) : '') + (w.ok ? ' \u00b7 ' + (E.riskUnknown(S, p.dest) ? 'risk ??' : riskText(E.tripRisk(S, p.dest, p.lead, p.gear))) : (p ? ' \u00b7 skip: ' : '') + w.why);
+      return 'Rail ' + (w.rail + 1) + ': ' + (p ? planText(p) : '') + (w.ok ? ' \u00b7 ' + (E.riskUnknown(S, p.dest) ? 'risk ??' : riskText(E.tripRisk(S, p.dest, p.lead, p.gear, p.len))) : (p ? ' \u00b7 skip: ' : '') + w.why);
     }).join('\n');
   }
   function stopText(why) {
@@ -279,7 +280,7 @@
       case 'oset': var ov = orbitAim();
         return ov === S.orbit ? 'Slide to pick an orbit' : ov < S.orbit ? 'Back off to ' + E.ORBITS[ov] + ' Rs (free)' : 'Move in to ' + E.ORBITS[ov] + ' Rs \u00b7 ' + costStr(E.orbitPath(S, ov));
       case 'kit': return costStr(E.kitCost(S, p[1]));
-      case 'chip': return lootText(E.tripLoot(S, p[1], sel.lead, gearSel()));
+      case 'chip': return lootText(E.tripLoot(S, p[1], sel.lead, gearSel(), p[1] === sel.dest ? selLen() : 0));
       case 'rcost': return costStr(E.rescueCost(S, p[1]));
       case 'haul': return 'Brings back ' + costStr(E.rescueHaul(S, p[1]));
       case 'wscost': return 'Level up \u00b7 ' + costStr(E.wsCost(S, p[1]));
@@ -303,10 +304,9 @@
       case 'resct': var st2 = E.findStrand(S, +p[1]); return st2 && st2.rescue ? fmtTime(st2.rescue.end - S.clock) + ' left' : '';
       case 'trip':
         if (!sel.lead) return 'No crew at home.';
-        var d = E.DESTS[sel.dest];
         var unknown = E.riskUnknown(S, sel.dest);
-        var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel()));
-        return 'Cost ' + costStr(E.addCost(E.launchCost(S, sel.dest, sel.lead), E.gearCost(gearSel(), S))) + ' \u00b7 ' + fmtTime(d.dur) + ' \u00b7 ' + rk;
+        var rk = unknown ? 'risk ?? (Horizon cannot model it)' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel(), selLen()));
+        return 'Cost ' + costStr(E.tripCost(S, sel.dest, sel.lead, gearSel(), selLen())) + ' \u00b7 ' + fmtTime(E.tripDur(S, sel.dest, selLen())) + ' \u00b7 ' + rk;
       case 'xpcost': return 'Run again \u00b7 ' + costStr(E.xpCost(S, p[1]));
       case 'sigpay': return 'Pays +' + fmt(E.sigPay(S)) + ' research and counts for your streak.';
       case 'sigcool': var sl = S.sig.listen - S.clock; return S.sig.cur ? 'Signal waiting' : sl > 0 ? 'Listen in \u00b7 ready in ' + fmtTime(sl) : 'Listen in';
@@ -324,8 +324,8 @@
       case 'mcost': return 'Tune \u00b7 ' + costStr(E.microCost(S, +p[1]));
       case 'tuneall': var tn = tuneCount(); return tn + ' tune-up' + (tn === 1 ? '' : 's');
       case 'nexthd': var nh = nextUp(); return nh && nh.pinned ? 'PINNED \u2605' : 'NEXT UP';
-      case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead, gearSel()));
-      case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead, gearSel()); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
+      case 'loot': return 'Reward ' + lootText(E.tripLoot(S, sel.dest, sel.lead, gearSel(), selLen()));
+      case 'lootmods': var lm = E.tripLoot(S, sel.dest, sel.lead, gearSel(), selLen()); return (lm.mods.length ? lm.mods.join(' \u00b7 ') + ' \u00b7 ' : '') + 'If it goes wrong: about ' + Math.round(lm.fail * 100) + '% of that';
       case 'clk': return 'SYS T+ ' + fmtTime(S.clock);
       case 'yieldl': return 'yield ' + '\u00d7' + r.yield.toFixed(2);
       case 'stressl': return 'hull ' + (S.breach ? 'BREACH' : (r.drain > 0 ? '-' + (r.drain * 60).toFixed(2) + '/min' : 'steady')) + ' \u00b7 repair +' + (r.repair * 60).toFixed(1) + '/min';
@@ -1179,6 +1179,12 @@
       h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small data-bind="chip:' + id + '"></small>' : '') + '</button>';
     });
     h += '</div>';
+    var lv = E.destLevel(S, sel.dest), pts = S.mast[sel.dest] || 0;
+    h += '<div class="small muted" style="margin-top:12px">Run length \u00b7 mastery ' + lv + (lv < 3 ? ' (' + pts + ' of ' + E.LONG.need[lv + 1] + ')' : ' (top)') + '</div><div class="chips">' + [0, 1, 2, 3].map(function (n) {
+      var open = n <= lv;
+      return '<button class="pick mini' + (selLen() === n ? ' on' : '') + '" data-act="len" data-id="' + n + '"' + (open ? '' : ' disabled') + '>' + fmtTime(E.tripDur(S, sel.dest, n)) +
+        '<small>' + (!open ? 'mastery ' + n : n ? '+' + Math.round((E.LONG.eff[n] - 1) * 100) + '% salvage' : 'quick') + '</small></button>';
+    }).join('') + '</div>';
     var home = pickLead();
     h += '<div class="small muted" style="margin-top:12px">Lead</div><div class="chips">' + E.CREW_IDS.map(function (id) {
       var ok = home.indexOf(id) >= 0;
@@ -1198,7 +1204,7 @@
     h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
-    if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.BEAT.at[sel.dest].length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
+    if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.beatTimes(sel.dest, selLen()).length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
     h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
       '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
@@ -1301,7 +1307,7 @@
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
+      S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
@@ -1371,10 +1377,11 @@
       case 'bay': r = E.buildBay(S); break;
       case 'hullkit': r = E.useHullKit(S); break;
       case 'dest': sel.dest = id; break;
+      case 'len': sel.len = +id; break;
       case 'lead': sel.lead = id; break;
       case 'gear': sel[id] = !sel[id]; if (sel[id] && E.KIT_IDS.indexOf(id) >= 0) sel.raw = false; break;
       case 'raw': sel.raw = !sel.raw; if (sel.raw) E.KIT_IDS.forEach(function (k) { sel[k] = false; }); break;
-      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) clearGear(); break;
+      case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel(), undefined, false, selLen()); if (r.ok) clearGear(); break;
       case 'auto': r = E.setAuto(S, !S.auto.on); break;
       case 'setres': r = E.setReserve(S, id); break;
       case 'stview': stView = id; window.scrollTo(0, 0); break;

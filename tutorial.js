@@ -29,6 +29,8 @@
       text: 'Pick a destination and a crew lead, then Launch. The card shows the risk and the reward before you commit. Tired crew are riskier, so rotate them.' },
     { id: 'beats', title: 'Calls from the field', when: function (s, E) { return E.beatsWaiting(s); }, done: function (s) { return !!s.flags.firstBeat; },
       text: 'On Trips, a card shows up while someone is out. A right call adds to the haul, a bad one can cost a little. Ignore it and nothing happens. Repeat trips have none.' },
+    { id: 'mastery', title: 'Longer runs', when: function (s, E) { return E.DEST_IDS.some(function (d) { return E.destLevel(s, d) > 0; }); },
+      text: 'Runs build mastery for each place. It opens longer runs on Trips: more calls on the way and better pay per minute. Repeat stays short. A closer orbit also makes trips quicker.' },
     { id: 'raw', title: 'Kits and raw runs', when: function (s) { return !!s.flags.firstLaunch && s.trips.debris + s.trips.ring + s.trips.skirt >= 2; }, done: function (s) { return !!s.flags.firstRaw; },
       text: 'On Trips, tap the kit icons to pack rations, probes or charts. Raw run packs none: riskier, but a stranded lead\'s first radio log then pays research.' },
     { id: 'thread', title: 'Another station?', when: function (s) { return s.words.thread > 0; },
@@ -67,7 +69,7 @@
     var g = [
       ['The goal', 'Keep the station growing at the edge of the black hole, and find out what is out there. There is no way to lose your save by playing.'],
       ['Energy, research, supplies', 'Energy builds modules (Plasma Collectors make it). Labs make research, which pays for Faculty upgrades. Hydroponics makes supplies, which repair the hull. Modules get big jumps at 25, 50 and 100 of a kind.'],
-      ['Orbit and hull', 'Closer orbits produce more and wear the hull faster. Repairs use supplies. At zero hull, production drops to 30% until repairs reach 30. Backing off is free.'],
+      ['Orbit and hull', 'Closer orbits produce more and wear the hull faster. Trips get quicker up close, but radio is slower and the Skirt is riskier. Repairs use supplies. At zero hull, production drops to 30% until repairs reach 30. Backing off is free.'],
       ['Away time', 'The station keeps working while the app is closed, up to 12 hours. Random events only happen while you are playing. Disk flares and tidal swells are only weather, and Station hum (More) is off until you turn it on.']
     ];
     if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules. Ships fly out gold and come home green.']);
