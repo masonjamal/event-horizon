@@ -46,6 +46,7 @@ function workshop() {
     EH.wsPick(s, best);
   }
   for (const id of ['lens', 'core', 'scoop']) if (EH.wsBuy(s, id, rng).ok) break;
+  const C = process.env.CON; if (C) { if (C === '1' || C === 'night') EH.setSwitch(s, 'night', true); if ((C === '1' || C === 'vent') && !s.oc.sys && s.oc.heat > 0) EH.vent(s); if (C === '1' || C === 'ping') EH.ping(s, rng); }   // v0.3.9.3c add-ons (CON=1 all)
   if (!s.oc.sys && s.oc.heat <= 0) EH.ocStart(s, s.flags.deep ? 'research' : 'energy');
   if (EH.useHullKit && s.breach) EH.useHullKit(s);
 }

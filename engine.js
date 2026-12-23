@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.3b';
+  var GAME_VERSION = '0.3.9.3c';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -390,7 +390,8 @@
       op: { solved: {}, active: null, frontier: 0 },  // Open Problems
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
-      oc: { sys: null, heat: 0, push: false, charge: 0, bank: 0 },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
+      oc: { sys: null, heat: 0, push: false, charge: 0, bank: 0, vent: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
+      con: { night: false, alert: false, ping: 0, used: false },   // v0.3.9.3c Console switches (ping = station clock when the sonar is ready)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       tut: { seen: {} },                // tutorial tips already dismissed
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
@@ -452,7 +453,7 @@
     var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * (1 + xpBonus(s, 'shadow')) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
     var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * (1 + xpBonus(s, 'tidal')) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
     var pf = partFx(s), all = 1 + wsBonus(s, 'core');
-    em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy');
+    em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy') * (s.con.night ? 1 - CON.nightEnergy : 1);
     rm *= (1 + wsBonus(s, 'lens')) * all * (1 + pf.add.research) * ocMult(s, 'research');
     sm *= all * (1 + pf.add.supplies) * (1 + pf.bad.supplies) * ocMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
@@ -561,6 +562,7 @@
     if (dest === 'skirt' && has(s, 'skirtmap')) r -= 0.08;
     r += perk(s, 'risk') + partFx(s).bad.risk;
     GEAR_IDS.forEach(function (id) { if (gear && gear[id]) r += GEAR[id].risk; });
+    if (alertFor(s, gear)) r -= CON.alertRisk;
     return clamp(r, 0.02, 0.85);
   }
   function riskUnknown(s, dest) { return dest === 'skirt' && !s.flags.firstStrand; }
@@ -776,7 +778,7 @@
     if (rail === undefined) rail = pickRail(s, lead);
     pay(s, cost);
     s.crew[lead].status = 'away';
-    s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, pay: scale });
+    s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, pay: scale });
     var plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch on this rail
     GEAR_IDS.forEach(function (id) { if (gear[id]) plan.gear[id] = true; });
     var plans = s.auto.plans;
@@ -842,11 +844,11 @@
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
     c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? 10 : 22), 0, 100);
-    var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts };
+    var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts, alert: !!e.alert };
     var forced = riskUnknown(s, e.dest);
     var risk = tripRisk(s, e.dest, e.lead, gear);
     var fail = forced || rng() < risk;
-    var loot = CREW[e.lead].loot;
+    var loot = CREW[e.lead].loot * (e.alert ? 1 - CON.alertLoot : 1);
     var mult = fail ? 0.35 : 1;
     var k = e.pay || payScale(s, e.dest);
     var sup = Math.round(rint(rng, d.lootSupplies[0], d.lootSupplies[1]) * k.supplies * loot * mult);
@@ -905,7 +907,7 @@
   // v0.3.1+: what a trip pays, as ranges, mirroring resolveExpedition (so the plan card can show how rewards scale).
   // mods lists the multipliers that apply right now, for display.
   function tripLoot(s, dest, lead, gear) {
-    var d = DESTS[dest], loot = lead && CREW[lead] ? CREW[lead].loot : 1, mods = [], pe = perk(s, 'lootExotic');
+    var d = DESTS[dest], own = lead && CREW[lead] ? CREW[lead].loot : 1, loot = own * (alertFor(s, gear) ? 1 - CON.alertLoot : 1), mods = [], pe = perk(s, 'lootExotic');
     var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear), k = payScale(s, dest);
     var pm = dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1;
     function matOf(r) { return r ? [Math.round(r[0] * loot * mm), Math.round(r[1] * loot * mm)] : null; }
@@ -925,7 +927,8 @@
       if (ch >= 1) lo = Math.max(lo, d.lootExotic[0]);
       out.exo = { min: ch >= 1 ? lo : 0, max: hi, chance: Math.min(1, ch) };
     }
-    if (lead && loot !== 1) mods.push(CREW[lead].name + ' \u00d7' + loot + ' loot');
+    if (lead && own !== 1) mods.push(CREW[lead].name + ' \u00d7' + own + ' loot');
+    if (alertFor(s, gear)) mods.push('Red alert -' + Math.round(CON.alertLoot * 100) + '% loot');
     if (skirtMap) mods.push('Skirt Charts \u00d71.5 Strangelets');
     if (pm > 1) mods.push('Skirt research +' + pctText(pm - 1));
     if (pe) mods.push('Strangelet loot +' + Math.round(pe * 100) + '%');
@@ -1512,7 +1515,7 @@
     var c = ocCanStart(s, sys);
     if (!c.ok) return c;
     pay(s, ocCost(s));
-    s.oc.sys = sys; s.oc.push = false;
+    s.oc.sys = sys; s.oc.push = false; s.oc.vent = false;
     s.oc.bank = s.oc.charge; s.oc.charge = 0;
     if (!s.flags.firstOverclock) { s.flags.firstOverclock = true; diary(s, 'something on the station is running much hotter than it was built to. i know the feeling.'); }
     return ok('Overclocking ' + sys + '.');
@@ -1540,12 +1543,88 @@
   }
   function ocTick(s, h, live) {
     var o = s.oc;
-    if (!o.sys) { if (o.heat > 0) o.heat = Math.max(0, o.heat - OC.cool * h); return; }
+    if (!o.sys) { if (o.heat > 0) o.heat = Math.max(0, o.heat - OC.cool * (o.vent ? CON.vent : 1) * h); if (!(o.heat > 0)) o.vent = false; return; }
     if (!live) o.push = false;                        // never push while the app is closed
     if (s.breach) { o.sys = null; o.push = false; o.bank = 0; return; }
     o.heat += h * 100 / (OC.secs * (o.heat < 100 ? 1 + OC.bank * o.bank : 1));
     if (!o.push && o.heat >= 100 - 1e-6) { o.heat = 100; o.sys = null; o.bank = 0; }
     else if (o.heat >= OC.max - 1e-6) { o.heat = OC.max; o.sys = null; o.push = false; o.bank = 0; breachNow(s, 'The overclock ran too hot and the hull split.'); }
+  }
+
+  // ---------- v0.3.9.3c: Console add-ons. All numbers are small on purpose: nice to use, never a chore. ----------
+  // repair: hull per second held, each point costs this many minutes of supplies output (a little dearer than the repair kit).
+  var CON = { repair: 4, repairMins: 1 / 30, repairMin: 1, vent: 3, nightRest: 1.25, nightEnergy: 0.04, alertRisk: 0.04, alertLoot: 0.08,
+    ping: 900, pingScrap: [1, 2], pingSignal: 0.5, dialLock: 3 };
+  function alertFor(s, gear) { return gear && gear.alert !== undefined ? !!gear.alert : !!s.con.alert; }
+  function repairCost(s) { return minutesOf(s, 'supplies', CON.repairMins, CON.repairMin); }     // supplies per hull point
+  function handRepair(s, pts) {
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (s.hull >= 100) return no('The hull is fine.');
+    var each = repairCost(s), n = Math.min(pts, 100 - s.hull, s.res.supplies / each);
+    if (!(n > 1e-6)) return no('Not enough supplies.');
+    s.res.supplies = Math.max(0, s.res.supplies - n * each); s.hull = Math.min(100, s.hull + n); s.con.used = true;
+    if (s.breach && s.hull >= 30) { s.breach = false; diary(s, 'the breach is sealed. the station breathes again.'); }
+    return ok();
+  }
+  function vent(s) {
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (!s.oc.sys && !(s.oc.heat > 0)) return no('Nothing to vent.');
+    if (s.oc.sys) { s.oc.sys = null; s.oc.push = false; s.oc.bank = 0; }
+    s.oc.vent = s.oc.heat > 0; s.con.used = true;
+    return ok('Venting. Cooling ' + CON.vent + ' times faster.');
+  }
+  function setSwitch(s, id, on) {
+    if (id !== 'night' && id !== 'alert') return no('No such switch.');
+    s.con[id] = !!on; s.con.used = true;
+    return ok(id === 'night' ? (on ? 'Night lights on. The crew rests faster.' : 'Night lights off.') : (on ? 'Red alert. Safer trips, a bit less loot.' : 'Red alert off.'));
+  }
+  function ping(s, rng) {
+    rng = rng || defaultRng;
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (s.clock < s.con.ping) return no('The sonar is recharging.');
+    s.con.ping = s.clock + CON.ping; s.con.used = true;
+    if (sigOpen(s) && !s.sig.cur && rng() < CON.pingSignal) { sigArrive(s); s.sig.next = 0; return ok('Ping! Something answered: a signal.'); }
+    var n = rint(rng, CON.pingScrap[0], CON.pingScrap[1]); gain(s, 'scrap', n);
+    return ok('Ping! Found ' + n + ' scrap.');
+  }
+  // The tuning dial: an easy way to read a passing signal. Same research, but only the colour game builds a streak.
+  function dialSpot(n) { return 8 + (n * 37 + 13) % 85; }
+  function dialStrength(s, v) { return s.sig.cur ? Math.max(0, 1 - Math.abs(v - dialSpot(s.sig.cur.n)) / 25) : 0; }
+  function dialLocked(s, v) { return !!s.sig.cur && Math.abs(v - dialSpot(s.sig.cur.n)) <= CON.dialLock; }
+  function dialLock(s, v) {
+    if (!s.sig.cur) return no('Only static out there.');
+    if (!dialLocked(s, v)) return no('Not tuned yet.');
+    var p = sigPay(s); gain(s, 'research', p); s.sig.cur = null; s.con.used = true;
+    return ok('Locked on. +' + p + ' research.');
+  }
+  // The intercom: the most useful next move, most urgent first. go = the tab it lives on.
+  function advise(s) {
+    function a(who, text, go) { return { who: who, text: text, go: go }; }
+    var i, id;
+    if (s.breach) return a('Vik', 'Hull is breached. Hold Repair, or use the patch kit.', 'orbit');
+    for (i = 0; i < s.strand.length; i++) if (!s.strand[i].rescue) return a('Rook', CREW[s.strand[i].crew].name + ' is stranded. Send a rescue.', 'trips');
+    if (s.ev.pending) return a('Vik', 'Something is drifting in. Tap the banner.', null);
+    if (s.hull < 60) return a('Vik', 'Hull is at ' + Math.round(s.hull) + '%. Hold Repair, or back off a step.', 'con');
+    if (s.ws.offer) return a('Flux', 'A Workshop part is waiting. Pick one.', 'ws');
+    if (s.sig.cur) return a('Nix', 'A signal is waiting. Tune it in.', 'trips');
+    for (i = 0; i < WS_IDS.length; i++) if (wsCanBuy(s, WS_IDS[i]).ok) return a('Flux', 'You can level up the ' + WS[WS_IDS[i]].name + ' in the Workshop.', 'ws');
+    if (s.flags.deep && canPay(s, ringCost(s.obs.rings))) return a('Faculty', 'The next ring is affordable.', 'deep');
+    if (s.flags.deep && !s.op.active) { var ids = OP_IDS.concat(['frontier']); for (i = 0; i < ids.length; i++) if (opCanStart(s, ids[i]).ok) return a('Faculty', 'The Faculty is free. Start an Open Problem.', 'deep'); }
+    for (i = 0; i < UPGRADE_IDS.length; i++) { id = UPGRADE_IDS[i]; if (upgradeVisible(s, id) && canPay(s, UPGRADES[id].cost)) return a('Faculty', 'You can buy ' + UPGRADES[id].name + '.', 'mods'); }
+    for (i = 0; i < XP_IDS.length; i++) if (xpCanStart(s, XP_IDS[i]).ok) return a('Faculty', 'An experiment can start: ' + XP[XP_IDS[i]].name + '.', 'mods');
+    if (!s.bayBuilt && s.flags.signal && canPay(s, { energy: 100, supplies: 10 })) return a('Pip', 'Build the Launch Bay.', 'trips');
+    if (s.bayBuilt && s.expeds.length < bayCap(s)) for (i = 0; i < CREW_IDS.length; i++) {
+      id = CREW_IDS[i];
+      if (crewHome(s, id) && s.crew[id].fatigue <= AUTO.tired && canPay(s, launchCost(s, 'debris', id))) return a('Pip', 'A rail is free and ' + CREW[id].name + ' is rested. Send a trip.', 'trips');
+    }
+    var best = null, cost = Infinity;
+    BUILDING_IDS.forEach(function (b) { var c = buildingCost(s, b); if (c <= s.res.energy && c < cost) { cost = c; best = b; } });
+    if (best) return a('Vik', 'Build a ' + BUILDINGS[best].name + '.', 'mods');
+    return a('Vik', 'All good. Let it run for a bit.', null);
+  }
+  function migrateCon(s) {
+    var c = s.con && typeof s.con === 'object' && !Array.isArray(s.con) ? s.con : {}, p = Number(c.ping);
+    s.con = { night: c.night === true, alert: c.alert === true, ping: p > 0 && isFinite(p) ? Math.min(p, s.clock + CON.ping) : 0, used: c.used === true };
   }
 
   // v0.3.7.1 -> v0.3.8 save upgrade (schema v5): materials, Workshop and Overclock. Missing fields come from newState(); junk is repaired.
@@ -1558,7 +1637,7 @@
     s.ws = { lv: { scoop: int(lv.scoop, 2000), lens: int(lv.lens, 2000), core: int(lv.core, 2000) }, parts: parts, offer: off.length ? { line: w.offer.line, list: off } : null };
     var c = s.oc && typeof s.oc === 'object' ? s.oc : {}, heat = Number(c.heat);
     var unit = function (v) { v = Number(v); return isFinite(v) && v > 0 ? Math.min(v, 1) : 0; };
-    s.oc = { sys: OC_SYS.indexOf(c.sys) >= 0 ? c.sys : null, heat: isFinite(heat) && heat > 0 ? Math.min(heat, OC.max) : 0, push: c.push === true, charge: unit(c.charge), bank: unit(c.bank) };
+    s.oc = { sys: OC_SYS.indexOf(c.sys) >= 0 ? c.sys : null, heat: isFinite(heat) && heat > 0 ? Math.min(heat, OC.max) : 0, push: c.push === true, charge: unit(c.charge), bank: unit(c.bank), vent: c.vent === true && heat > 0 };
     ['res', 'total'].forEach(function (g) { ['scrap', 'lens'].forEach(function (k) { if (!isFinite(s[g][k]) || s[g][k] < 0) s[g][k] = 0; }); });
     if (o && o.gv && o.v === 4 && s.clock > 30 && !s.flags['whatsnew_0.3.8']) {
       s.flags['whatsnew_0.3.8'] = true;
@@ -1695,7 +1774,7 @@
     // fatigue
     for (var i = 0; i < CREW_IDS.length; i++) {
       var c = s.crew[CREW_IDS[i]];
-      if (c.status === 'ready' && c.fatigue > 0) c.fatigue = Math.max(0, c.fatigue - h * 0.4 * (CREW_IDS[i] === 'vik' ? 1.3 : 1));
+      if (c.status === 'ready' && c.fatigue > 0) c.fatigue = Math.max(0, c.fatigue - h * 0.4 * (CREW_IDS[i] === 'vik' ? 1.3 : 1) * (s.con.night ? CON.nightRest : 1));
     }
 
     // expeditions
@@ -1794,6 +1873,7 @@
     migrateV5(s, o);
     migrateAuto(s);
     migrateSig(s);
+    migrateCon(s);
     sanitize(s);
     return s;
   }
@@ -1826,6 +1906,7 @@
   }
 
   var API = {
+    CON: CON, repairCost: repairCost, handRepair: handRepair, vent: vent, setSwitch: setSwitch, ping: ping, dialSpot: dialSpot, dialStrength: dialStrength, dialLocked: dialLocked, dialLock: dialLock, advise: advise,
     VERSION: VERSION, GAME_VERSION: GAME_VERSION, OFFLINE_CAP: OFFLINE_CAP, DILATION_RATIO: DILATION_RATIO,
     CREW: CREW, CREW_IDS: CREW_IDS, BUILDINGS: BUILDINGS, BUILDING_IDS: BUILDING_IDS, UPGRADES: UPGRADES, UPGRADE_IDS: UPGRADE_IDS,
     ORBITS: ORBITS, DESTS: DESTS, DEST_IDS: DEST_IDS, GEAR: GEAR, RESCUE: RESCUE, HAUL: HAUL, HULLKIT: HULLKIT, output: output, minutesOf: minutesOf, payScale: payScale, rescueCost: rescueCost, rescueHaul: rescueHaul, hullKitCost: hullKitCost, hullKitCan: hullKitCan, useHullKit: useHullKit, RESCUE_IDS: RESCUE_IDS, RELICS: RELICS, DRIFT_AFTER: DRIFT_AFTER,

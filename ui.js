@@ -157,6 +157,10 @@
       case 'lever': return !!S.oc.sys || E.ocCanStart(S, sel.oc).ok;
       case 'oset': var t = orbitAim(); return t !== S.orbit && (t < S.orbit || E.canPay(S, E.orbitPath(S, t)));
       case 'u': return E.canPay(S, E.UPGRADES[p[1]].cost);
+      case 'vent': return (!!S.oc.sys || S.oc.heat > 0) && !(S.oc.vent && !S.oc.sys);
+      case 'ping': return S.clock >= S.con.ping;
+      case 'diallock': return E.dialLocked(S, dialV);
+      case 'fire': return coverAt > Date.now() && can('launch');
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
       case 'launch': return !!sel.lead && E.crewHome(S, sel.lead) && E.destUnlocked(S, sel.dest) && S.expeds.length < E.bayCap(S) &&
@@ -233,6 +237,11 @@
       case 'supplies': return fmt(S.res.supplies);
       case 'exotic': return fmt(S.res.exotic);
       case 'mat': return fmt(S.res[p[1]]);
+      case 'repair': return S.hull >= 100 ? 'Hull 100%' : 'Hull ' + Math.floor(S.hull) + '% \u00b7 ' + amt(fmt(Math.ceil(E.repairCost(S))), 'supplies') + ' per 1%';
+      case 'vent': return S.oc.vent ? 'Venting: heat ' + Math.ceil(S.oc.heat) : S.oc.sys ? 'Stops and cools' : S.oc.heat > 0 ? 'Heat ' + Math.ceil(S.oc.heat) : 'Cold';
+      case 'ping': return S.clock < S.con.ping ? 'Sonar ' + fmtTime(S.con.ping - S.clock) : 'Sonar ping';
+      case 'dial': return !S.sig.cur ? 'Only static. Try the sonar, or wait for one.' : E.dialLocked(S, dialV) ? 'Locked. Press Lock on.' : E.dialStrength(S, dialV) > 0 ? 'Getting warmer\u2026' : 'A signal is out there. Turn the dial.';
+      case 'swplan': return !sel.lead ? 'No crew at home.' : E.CREW[sel.lead].name + ' \u2192 ' + E.DESTS[sel.dest].name + ' \u00b7 ' + (E.riskUnknown(S, sel.dest) ? 'risk ??' : riskText(E.tripRisk(S, sel.dest, sel.lead, gearSel())));
       case 'oct':
         if (S.oc.sys) return 'Boosting ' + S.oc.sys + ' \u00d7' + (S.oc.heat > 100 ? E.OC.pushBoost : E.OC.boost) + ' \u00b7 heat ' + Math.floor(S.oc.heat) + (S.oc.heat > 100 ? ' \u00b7 breach at ' + E.OC.max : '') +
           (!S.oc.push ? ' \u00b7 stops in ' + fmtTime(E.ocLeft(S)) : ' \u00b7 push armed');
@@ -309,6 +318,7 @@
       case 'fat': return S.crew[p[1]].fatigue / 100;
       case 'oc': return S.oc.heat / E.OC.max;
       case 'crank': return S.oc.charge;
+      case 'dial': return E.dialStrength(S, dialV);
       case 'exp': for (i = 0; i < S.expeds.length; i++) { var e = S.expeds[i]; if (e.id == p[1]) return (S.clock - e.start) / (e.end - e.start); } return 0;
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
       case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
@@ -513,8 +523,115 @@
       '<input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer">' +
       '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
       '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button>';
+    return h + pAddons() + '</div>';
+  }
+  // ---------- v0.3.9.3c: Console add-ons ----------
+  var HELP = {
+    crank: 'Hold or turn to charge. A full charge makes the next overclock run longer. S Pen: press harder to go faster.',
+    lever: 'Off, On, or Push past the limit.', orbit: 'Slide to preview an orbit, then press the button to move.',
+    repair: 'Hold to patch the hull with supplies. S Pen: press harder to go faster.',
+    vent: 'Stops the overclock and cools it 3 times faster.', ping: 'Finds a little scrap, or a signal. Recharges in 15 minutes.',
+    night: 'Tired crew recover faster. Energy -4%.', alert: 'Trips launched while on: risk -4 points, loot -8%.',
+    cover: 'Lift the safety cover first.', fire: 'Launches the trip picked on the Trips tab.',
+    dial: 'Turn until the signal is strongest, then lock on. Pays research. Only the colour game builds your streak.',
+    intercom: 'Asks the crew for the most useful next move.', cat: 'A button for the cats. It does nothing.'
+  };
+  var coverAt = 0, coverT = 0, dialV = 50, dialWas = false, icom = null, catN = 0, conHelp = false;
+  var CAT = ['Nothing happens.', 'Still nothing.', 'Nami approves. Nothing happens.', 'Jinx was not consulted. Nothing happens.'];
+  function helpLine(k) { return conHelp ? '<div class="chelp small muted">' + HELP[k] + '</div>' : ''; }
+  function sw(k, label, on) {
+    return '<div><button type="button" class="pick csw' + (on ? ' on' : '') + '" data-act="sw" data-id="' + k + '" data-f="sw-' + k + '" data-help="' + k + '" aria-pressed="' + on + '"><i class="lamp ' + k + '"></i>' + label + '</button>' + helpLine(k) + '</div>';
+  }
+  function pickLead() {      // shared by the trip card and the launch switch: keep the chosen lead if home, else the first one that is
+    var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
+    if (!sel.lead || home.indexOf(sel.lead) < 0) sel.lead = home[0] || null;
+    return home;
+  }
+  function pAddons() {
+    pickLead();
+    var open = coverAt > Date.now();
+    var h = '<div class="addons"><div class="cgrid">' +
+      '<div><button type="button" class="btn alt cbtn holdr" data-repair data-f="repair" data-help="repair">Hold to repair</button><div class="bar heat"><i data-bar="hull"></i></div><div class="small" data-bind="repair"></div>' + helpLine('repair') + '</div>' +
+      '<div><button type="button" class="btn alt cbtn" data-act="vent" data-f="vent" data-can="vent" data-help="vent">Vent valve</button><div class="small" data-bind="vent"></div>' + helpLine('vent') + '</div>' +
+      sw('night', 'Night lights', S.con.night) + sw('alert', 'Red alert', S.con.alert) + '</div>';
+    h += '<div class="csec"><b class="small">Radio dial</b><div class="bar sig"><i data-bar="dial"></i></div>' +
+      '<input type="range" class="tuner" min="0" max="100" step="1" value="' + dialV + '" data-dial data-f="dial" data-help="dial" aria-label="Radio tuning dial">' +
+      '<div class="small" data-bind="dial"></div><button type="button" class="btn alt cbtn" data-act="diallock" data-f="diallock" data-can="diallock" data-help="dial">Lock on</button>' + helpLine('dial') + '</div>';
+    h += '<div class="csec"><b class="small">Launch switch</b> <span class="small muted" data-bind="swplan"></span><div class="lswitch">' +
+      '<button type="button" class="cover' + (open ? ' open' : '') + '" data-act="cover" data-f="cover" data-help="cover" aria-pressed="' + open + '">' + (open ? 'Cover up' : 'Safety cover') + '</button>' +
+      '<button type="button" class="fire" data-act="fire" data-f="fire" data-can="fire" data-help="fire">LAUNCH</button></div>' + helpLine('cover') + helpLine('fire') + '</div>';
+    h += '<div class="csec"><div class="cgrid">' +
+      '<div><button type="button" class="btn alt cbtn" data-act="ping" data-f="ping" data-can="ping" data-help="ping" data-bind="ping"></button>' + helpLine('ping') + '</div>' +
+      '<div><button type="button" class="btn alt cbtn" data-act="intercom" data-f="intercom" data-help="intercom">Intercom</button>' + helpLine('intercom') + '</div></div>' +
+      (icom ? '<div class="icom small" role="status"><b>' + icom.who + ':</b> ' + esc(icom.text) + (icom.go && !isWide() ? ' <button type="button" class="pick mini" data-act="icgo">Show me</button>' : '') + '</div>' : '') + '</div>';
+    h += '<div class="csec crow"><button type="button" class="catbtn" data-act="catbtn" data-f="catbtn" data-help="cat" aria-label="Cat button">\ud83d\udc3e</button>' +
+      '<button type="button" class="pick mini" data-act="conhelp" data-f="conhelp" aria-pressed="' + conHelp + '">' + (conHelp ? 'Hide help' : 'What do these do?') + '</button></div>' + helpLine('cat') +
+      (conHelp ? '<div class="small muted chelp"><b>Crank:</b> ' + HELP.crank + '<br><b>Lever:</b> ' + HELP.lever + '<br><b>Orbit:</b> ' + HELP.orbit + '</div>' : '');
     return h + '</div>';
   }
+  // S Pen: a harder press goes faster (1x to 2x). Fingers and mice report no useful pressure, so they stay at 1x.
+  function penMult(ev) { return ev.pointerType === 'pen' && ev.pressure > 0 ? 1 + Math.min(1, ev.pressure) : 1; }
+  // Hold to repair
+  var rep = null;
+  function repairStep(amt) {
+    var r = E.handRepair(S, amt);
+    if (!r.ok) { toast(r.msg); repairStop(); return; }
+    nextCache = null; refresh();
+  }
+  function repairStop() {
+    if (!rep) return;
+    clearInterval(rep.timer); if (rep.el) rep.el.classList.remove('held'); rep = null; save(true);
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var t = ev.target.closest ? ev.target.closest('[data-repair],[data-dial]') : null;
+    if (!t || ev.button > 0) return;
+    grab = true;
+    if (!t.hasAttribute('data-repair')) return;
+    ev.preventDefault(); repairStop();
+    rep = { pid: ev.pointerId, el: t, m: penMult(ev) }; t.classList.add('held');
+    try { t.setPointerCapture(ev.pointerId); } catch (e) {}
+    rep.timer = setInterval(function () { if (rep) repairStep(E.CON.repair / 10 * rep.m); }, 100);
+    buzz(); repairStep(E.CON.repair / 10 * rep.m);
+  });
+  document.addEventListener('pointermove', function (ev) {
+    if (crankH && ev.pointerId === crankH.pid) crankH.m = penMult(ev);
+    if (!rep || ev.pointerId !== rep.pid) return;
+    rep.m = penMult(ev);
+    var b = rep.el.getBoundingClientRect();
+    if (ev.clientX < b.left || ev.clientX > b.right || ev.clientY < b.top || ev.clientY > b.bottom) repairStop();     // slide off to stop
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-repair') || [' ', 'Enter'].indexOf(ev.key) < 0) return;
+    ev.preventDefault(); repairStep(2); save(false);
+  });
+  document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('.addons')) ev.preventDefault(); });
+  document.addEventListener('input', function (ev) {
+    if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-dial')) return;
+    dialV = +ev.target.value;
+    var lk = E.dialLocked(S, dialV); if (lk && !dialWas) buzz(); dialWas = lk;
+    refresh();
+  });
+  // Hover (S Pen or mouse) says what a control does. Fingers get the same words from "What do these do?".
+  var hov = null, hovT = 0;
+  function hovHide() { clearTimeout(hovT); hov = null; var t = $('hov'); if (t) t.classList.remove('show'); }
+  document.addEventListener('pointerover', function (ev) {
+    if (ev.pointerType === 'touch' || ev.buttons) return;
+    var el = ev.target.closest ? ev.target.closest('[data-help],[data-crank],[data-lever],[data-orbit]') : null;
+    if (!el) { hovHide(); return; }
+    var k = el.getAttribute('data-help') || (el.hasAttribute('data-crank') ? 'crank' : el.hasAttribute('data-lever') ? 'lever' : 'orbit');
+    if (hov === k) return;
+    hovHide(); hov = k;
+    hovT = setTimeout(function () {
+      var t = $('hov'); if (!t) { t = document.createElement('div'); t.id = 'hov'; t.setAttribute('role', 'tooltip'); document.body.appendChild(t); }
+      var z = +getComputedStyle(document.body).zoom || 1, b = el.getBoundingClientRect();
+      if (!el.isConnected) return;
+      t.textContent = HELP[k]; t.classList.add('show');
+      var w = t.offsetWidth, th = t.offsetHeight, x = Math.max(6, Math.min(b.left / z, window.innerWidth / z - w - 6)), y = b.top / z - th - 8;
+      t.style.left = x + 'px'; t.style.top = (y < 6 ? b.bottom / z + 8 : y) + 'px';
+    }, 250);
+  });
+  document.addEventListener('pointerdown', hovHide, true);
+  document.addEventListener('scroll', hovHide, true);
   function pullLever(v) {
     var r;
     if (v === 0) r = S.oc.sys ? E.ocStop(S) : null;
@@ -544,9 +661,9 @@
     if (!t.hasAttribute('data-crank')) return;
     ev.preventDefault(); crankStop();
     var b = t.getBoundingClientRect();
-    crankH = { pid: ev.pointerId, cx: b.left + b.width / 2, cy: b.top + b.height / 2 };
+    crankH = { pid: ev.pointerId, cx: b.left + b.width / 2, cy: b.top + b.height / 2, m: penMult(ev) };
     crankH.a = angleAt(ev);
-    crankH.timer = setInterval(function () { crankAdd(0.01); crankSpin(6); }, 100);
+    crankH.timer = setInterval(function () { crankAdd(0.01 * crankH.m); crankSpin(6 * crankH.m); }, 100);
     try { t.setPointerCapture(ev.pointerId); } catch (e) {}
     try { t.focus({ preventScroll: true }); } catch (e) {}
     crankAdd(0.02);
@@ -555,9 +672,9 @@
     if (!crankH || ev.pointerId !== crankH.pid) return;
     var a = angleAt(ev), d = a - crankH.a; if (d > 180) d -= 360; if (d < -180) d += 360;
     crankH.a = a;
-    if (Math.abs(d) < 90) { crankAdd(Math.abs(d) / 1800); crankSpin(d); }      // a jump across the hub does not count
+    if (Math.abs(d) < 90) { crankAdd(Math.abs(d) / 1800 * crankH.m); crankSpin(d); }      // a jump across the hub does not count
   });
-  function letGo() { crankStop(); setTimeout(function () { grab = false; }, 0); }  // after the range input has sent its change
+  function letGo() { crankStop(); repairStop(); setTimeout(function () { grab = false; }, 0); }  // after the range input has sent its change
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, letGo, true); });
   window.addEventListener('blur', letGo);
   document.addEventListener('keydown', function (ev) {
@@ -926,8 +1043,7 @@
       h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small data-bind="chip:' + id + '"></small>' : '') + '</button>';
     });
     h += '</div>';
-    var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
-    if (!sel.lead || home.indexOf(sel.lead) < 0) sel.lead = home[0] || null;
+    var home = pickLead();
     h += '<div class="small muted" style="margin-top:12px">Lead</div><div class="chips">' + E.CREW_IDS.map(function (id) {
       var ok = home.indexOf(id) >= 0;
       return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : S.crew[id].status) + '</small></button>';
@@ -1031,7 +1147,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other())].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : ''].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1083,7 +1199,7 @@
   }
 
   // ---------- actions ----------
-  var BUYS = ['wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
+  var BUYS = ['wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'fire', 'rescue'];
   function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
@@ -1106,6 +1222,23 @@
       case 'wsbuy': r = E.wsBuy(S, id); if (r.ok) wsArm = Date.now() + 700; break;
       case 'wspick': r = E.wsPick(S, +id); break;
       case 'ocsys': sel.oc = id; break;
+      case 'vent': r = E.vent(S); break;
+      case 'sw': r = E.setSwitch(S, id, !S.con[id]); buzz(); break;
+      case 'ping': r = E.ping(S); buzz(); break;
+      case 'diallock': r = E.dialLock(S, dialV); dialWas = false; buzz(); break;
+      case 'cover':
+        coverAt = coverAt > Date.now() ? 0 : Date.now() + 6000; buzz(); clearTimeout(coverT);
+        if (coverAt) coverT = setTimeout(function () { coverAt = 0; render(); }, 6100);
+        break;
+      case 'fire':
+        if (!(coverAt > Date.now())) return;
+        r = E.launch(S, sel.dest, sel.lead, gearSel()); if (r.ok) { coverAt = 0; clearTimeout(coverT); S.con.used = true; E.GEAR_IDS.forEach(function (g) { sel[g] = false; }); } break;
+      case 'intercom': icom = E.advise(S); S.con.used = true; buzz(); break;
+      case 'icgo':
+        if (icom && icom.go) { if (icom.go === 'con' || icom.go === 'ws' || icom.go === 'mods') { tab = 'station'; stView = icom.go; } else tab = icom.go; window.scrollTo(0, 0); }
+        icom = null; break;
+      case 'catbtn': r = { msg: CAT[catN++ % CAT.length] }; buzz(); break;
+      case 'conhelp': conHelp = !conHelp; break;
       case 'orbitset': r = E.orbitTo(S, orbitAim()); if (r.ok) sel.orbit = null; break;
       case 'rescuer': sel.resc[id] = el.getAttribute('data-who'); break;
       case 'rescue': r = E.startRescue(S, +id, sel.resc[id], el.getAttribute('data-m')); break;
