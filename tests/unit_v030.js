@@ -22,7 +22,7 @@ ck('old diary kept (the full 250-line diary drops only its oldest line), plus on
 ck('no popup queued for the update', m.queue.length === old.queue.length);
 ck('new sections start empty and valid', m.obs.rings === 0 && m.obs.lv.length === 0 && same(m.op, { solved: {}, active: null, frontier: 0 }));
 ck('update note not repeated after save/load', E.deserialize(E.serialize(m)).diary.filter(d => /updated to 0\.3\.0/.test(d.text)).length === 1);
-ck('save has exactly the expected top-level fields (only obs, op, pin, ws, oc, auto, set, sig and con are new)', same(Object.keys(E.newState()).sort(), Object.keys(old).concat(['obs', 'op', 'pin', 'ws', 'oc', 'auto', 'set', 'sig', 'tut', 'con']).sort()), Object.keys(E.newState()).filter(k => !(k in old)).join());
+ck('save has exactly the expected top-level fields (only obs, op, pin, ws, oc, auto, set, sig, con and words are new)', same(Object.keys(E.newState()).sort(), Object.keys(old).concat(['obs', 'op', 'pin', 'ws', 'oc', 'auto', 'set', 'sig', 'tut', 'con', 'words']).sort()), Object.keys(E.newState()).filter(k => !(k in old)).join());
 const half = E.deserialize(raw); half.wall = old.wall; E.catchUp(half, old.wall + 3 * 3600 * 1000, mulberry(5));
 ck('migrated save plays 3 h away cleanly, no event fires while away', finiteOK(half) && half.ev.pending === null && half.ev.count === old.ev.count);
 ck('Deep tab unlocks on its own for this save, with one quiet diary note', half.flags.deep === true && half.diary.filter(d => d.n && /found a Deep tab/.test(d.text)).length === 1);

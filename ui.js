@@ -459,6 +459,7 @@
         if (stView === 'con') return h + pConsole();
       } else h += pConsole();
     }
+    h += pChatter();
     h += '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
       return '<button class="pick mini' + (S.set.qty === q[0] ? ' on' : '') + '" data-act="qty" data-id="' + q[0] + '" aria-pressed="' + (S.set.qty === q[0]) + '">' + q[1] + '</button>';
@@ -484,6 +485,15 @@
     h += pExperiments();
     h += '<button class="btn alt" data-act="cats">\ud83d\udc08\u200d\u2b1b Nami &amp; Jinx</button>';
     return h;
+  }
+
+  // v0.3.10: bonded leads who are both home talk; a new exchange every few minutes of station time.
+  function pChatter() {
+    var c = E.words.chatter(S, E.CREW_IDS);
+    if (!c) return '';
+    return '<div class="card chatter"><div class="muted small">Around the station \u00b7 ' + c.pair.map(function (id) { return E.CREW[id].name; }).join(' &amp; ') + '</div>' + c.lines.map(function (l) {
+      return '<p><b class="who-' + l[0] + '"><span class="dot" style="background:' + E.CREW[l[0]].color + '"></span>' + E.CREW[l[0]].name + '</b> ' + esc(l[1]) + '</p>';
+    }).join('') + '</div>';
   }
 
   // ---------- v0.3.8: Workshop and Overclock ----------
@@ -1107,7 +1117,7 @@
         '<div class="small muted" style="margin-top:6px" data-bind="strt:' + st.id + '"></div>';
       if (st.raw && !st.rawPaid) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Raw run: the first log you clear pays ' + mk(amt('+' + fmt(E.rawPay(S)), 'research')) + '.</div>';
       st.logs.forEach(function (l, i) {
-        h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + esc(l.decoded ? l.text : l.garbled);
+        h += '<div class="log' + (l.decoded ? '' : ' garb') + '">' + (l.decoded && l.th >= 0 ? '<span class="tag thtag">the other log</span><br>' : '') + esc(l.decoded ? l.text : l.garbled);
         if (!l.decoded) h += dg && dg.sid === st.id && dg.idx === i ? pDecode() : '<br><button class="btn slim go" data-act="dgopen" data-id="' + st.id + '" data-i="' + i + '">Tune in</button> <button class="btn slim alt" data-act="decode" data-id="' + st.id + '" data-i="' + i + '" data-can="dec">Auto \u00b7 ' + costH({ research: E.decodeCost(S) }) + '</button>';
         h += '</div>';
       });
@@ -1169,8 +1179,19 @@
     return h;
   }
 
+  var thAll = false;
+  function pThread() {
+    var n = S.words.thread, all = E.words.THREAD;
+    if (!n) return '';
+    var from = thAll ? 0 : n - 1, h = '<div class="card thread"><b>The other log</b> <span class="tag">' + n + ' of ' + all.length + '</span>';
+    for (var i = from; i < n; i++) h += '<div class="log"><small class="muted">Part ' + (i + 1) + '</small><br>' + esc(all[i]) + '</div>';
+    if (n > 1) h += '<button class="foldb" data-act="thfold" aria-expanded="' + thAll + '">' + (thAll ? 'Show only the latest' : 'Read from the start') + '</button>';
+    return h + (n < all.length ? '<div class="muted small" style="margin-top:6px">The rest turns up on the radio.</div>' : '') + '</div>';
+  }
+
   function pDiary() {
     var h = '<div class="muted small" style="margin:2px">The hole keeps notes. It is not trying to be helpful.</div>';
+    h += pThread();
     if (!S.diary.length) return h;
     for (var i = S.diary.length - 1; i >= 0; i--) {
       var d = S.diary[i];
@@ -1251,7 +1272,7 @@
       S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
+      S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
@@ -1390,6 +1411,7 @@
       case 'evopen': evOpen = true; evArm = Date.now() + 900; break;
       case 'evclose': evOpen = false; break;
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
+      case 'thfold': thAll = !thAll; break;
       case 'ok': if (awayReport) awayReport = null; else S.queue.shift(); break;
       case 'sycreate': syLock(sy.setup($('syurl') && $('syurl').value), 'setup'); return;
       case 'sylink': syLock(sy.link($('sylink') && $('sylink').value), 'link'); return;

@@ -3,9 +3,10 @@
  * and tests are deterministic: advance(state, seconds, rng). */
 (function (root) {
   'use strict';
+  var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.9.4';
+  var GAME_VERSION = '0.3.10';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -141,14 +142,6 @@
 
   var DRIFT_AFTER = 1200;           // stranded crew drift free after this many seconds, no relic
   var RADIO_EVERY = 20;
-  var RADIO_POOL = [
-    'can... see the ring... from inside. very... bright. anchor is... at the second arc.',
-    '...clock running... slow? my watch says... minutes. how long... out there?',
-    'signal is... red. everything is... red. tether works... if you come... from the arc side.',
-    '...not hurt. suit holding. the probe... would need... a clean line to me.',
-    'tell the... cats... i am fine. the dive... is bold. do not... if you can wait.',
-    '...hear it... the hole... humming. low. steady. like a... ship engine.'
-  ];
   var RELICS = [
     { id: 'frozen_photon', name: 'Frozen Photon',   fx: 'All energy +10%.',     energy: 1.10, research: 1, supplies: 1, risk: 0 },
     { id: 'old_radio',     name: 'Time-Worn Radio', fx: 'Research +10%.',       energy: 1, research: 1.10, supplies: 1, risk: 0 },
@@ -399,6 +392,7 @@
       con: { night: false, alert: false, ping: 0, used: false },   // v0.3.9.3c Console switches (ping = station clock when the sonar is ready)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       tut: { seen: {} },                // tutorial tips already dismissed
+      words: W.fresh(),                 // v0.3.10: line picker memory, mystery thread progress, raw runs in a row
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
   }
@@ -626,6 +620,12 @@
     }
     return out;
   }
+  function hearThread(s, log) {      // v0.3.10: a tuned-in thread part is filed, once, in order
+    var n = W.hear(s, log);
+    if (!n) return '';
+    diary(s, 'The other log, part ' + n + ' of ' + W.THREAD.length + ' filed. ' + (n === W.THREAD.length ? 'We have all of it, and no explanation yet.' : n === 1 ? 'We do not know who is reading it.' : 'We are keeping them in order.'), true, 'faculty');
+    return ' The other log: part ' + n + '.';
+  }
   function rawPay(s) { return RAW.pay * sigPay(s); }
   function rawLogPay(s, st) {      // once per stranding, so getting stranded on purpose never turns into a farm
     if (!st || !st.raw || st.rawPaid) return '';
@@ -645,6 +645,7 @@
       gain(s, 'research', pay_); paid = ' +' + pay_ + ' research.';
       s.sig.cur = null;
     } else paid = rawLogPay(s, st);
+    paid += hearThread(s, log);
     if (log.missed) return ok('Signal clear.' + paid);
     s.op.streak = (s.op.streak || 0) + 1;
     var cut = streakCut(s), mins = Math.round(cut / 60);
@@ -656,7 +657,9 @@
   function sigArrive(s) {
     var from = DEST_IDS.filter(function (id) { return destUnlocked(s, id); }), n = s.sig.n;
     var src = from[(n * 5 + 1) % from.length] || 'debris';
-    s.sig.cur = { n: n, src: src, text: SIG_TEXT[src][n % SIG_TEXT[src].length] };
+    var made = W.sigLog(s, src, n);
+    s.sig.cur = { n: n, src: src, text: made.text };
+    if (made.th !== undefined) s.sig.cur.th = made.th;
     s.sig.n = n + 1;
   }
   function sigListen(s) {
@@ -676,7 +679,11 @@
     function num(v) { return v > 0 && isFinite(v) ? v : 0; }
     var c = g.cur, n = Math.floor(num(g.n));
     if (!c || typeof c !== 'object' || !SIG_TEXT[c.src] || !(c.n >= 0 && c.n % 1 === 0)) c = null;
-    else c = { n: c.n, src: c.src, text: String(c.text || SIG_TEXT[c.src][0]), missed: c.missed === true };
+    else {
+      var th = c.th;
+      c = { n: c.n, src: c.src, text: String(c.text || SIG_TEXT[c.src][0]), missed: c.missed === true };
+      if (th >= 0 && th % 1 === 0) c.th = th;
+    }
     s.sig = { cur: c, next: num(g.next), listen: Math.min(num(g.listen), s.clock + SIG.cool), n: n };
   }
 
@@ -777,7 +784,7 @@
     return same !== undefined ? same : empty !== undefined ? empty : free[0];
   }
 
-  function launch(s, dest, lead, gear, rail) {      // rail is only passed by a repeat trip
+  function launch(s, dest, lead, gear, rail, byRepeat) {      // rail is only passed by a repeat trip or the launch switch
     gear = gear || {};
     var d = DESTS[dest];
     if (!d || !s.bayBuilt) return no('No launch bay.');
@@ -798,6 +805,7 @@
     while (plans.length <= rail) plans.push(null);
     plans.forEach(function (p, i) { if (p && p.lead === lead) plans[i] = null; });      // one lead repeats on one rail only
     plans[rail] = plan;
+    if (!byRepeat) { var said = W.rawLine(s, isRaw(gear)); if (said) diary(s, said); }      // only what he sends by hand counts
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
   }
@@ -877,7 +885,7 @@
       var c = autoCheck(s, i);
       if (c.stop) { a.on = false; a.why = c.stop; return; }
       if (c.wait) continue;
-      if (launch(s, p.dest, p.lead, p.gear, i).ok) s.expeds[s.expeds.length - 1].auto = true;
+      if (launch(s, p.dest, p.lead, p.gear, i, true).ok) s.expeds[s.expeds.length - 1].auto = true;
     }
   }
   function hasPlan(s) { return s.auto.plans.some(Boolean); }
@@ -948,13 +956,14 @@
       s.trips[e.dest]++;
       strandCrew(s, e.lead, e.dest, rng);
       if (e.raw) s.strand[s.strand.length - 1].raw = true;
+      if (e.rations || e.probes || e.charts) s.strand[s.strand.length - 1].kits = true;
       if (firstTime) {
         s.flags.firstStrand = true;
         event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Trips tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
         diary(s, 'i held ' + name + ' for a moment. i did not mean anything by it. you are making that face. i can feel it.');
       } else {
         event(s, 'strand_' + e.id, name + ' is stranded', d.name + ' went wrong. ' + summary + ' recovered. Send a rescue.');
-        diary(s, name + ' got caught again. you keep sending them to me. i keep catching them. we are in a pattern.');
+        diary(s, e.raw ? W.caughtLine(s, name) : name + ' got caught again. you keep sending them to me. i keep catching them. we are in a pattern.');
       }
     }
   }
@@ -1067,7 +1076,7 @@
     var cost = { research: decodeCost(s) };
     if (!canPay(s, cost)) return no('Not enough research.');
     pay(s, cost); st.logs[idx].decoded = true;
-    return ok('Decoded.' + rawLogPay(s, st));
+    return ok('Decoded.' + rawLogPay(s, st) + hearThread(s, st.logs[idx]));
   }
 
   var CAT_LINES = [
@@ -1649,8 +1658,8 @@
   function dialLock(s, v) {
     if (!s.sig.cur) return no('Only static out there.');
     if (!dialLocked(s, v)) return no('Not tuned yet.');
-    var p = sigPay(s); gain(s, 'research', p); s.sig.cur = null; s.con.used = true;
-    return ok('Locked on. +' + p + ' research.');
+    var p = sigPay(s), heard = hearThread(s, s.sig.cur); gain(s, 'research', p); s.sig.cur = null; s.con.used = true;
+    return ok('Locked on. +' + p + ' research.' + heard);
   }
   // The intercom: the most useful next move, most urgent first. go = the tab it lives on.
   function advise(s) {
@@ -1845,8 +1854,9 @@
       if (st.rescue && s.clock >= st.rescue.end) { resolveRescue(s, st, rng); continue; }
       if (!findStrand(s, st.id)) continue;
       if (s.clock >= st.nextRadio && st.logs.length < 8) {
-        var text = RADIO_POOL[(st.radioN + st.id) % RADIO_POOL.length];
-        st.logs.push({ text: text, garbled: garble(text, st.id * 131 + st.radioN * 17), decoded: false, at: s.clock });
+        var made = W.radioLog(s, st), log = { text: made.text, garbled: garble(made.text, st.id * 131 + st.radioN * 17), decoded: false, at: s.clock };
+        if (made.th !== undefined) log.th = made.th;
+        st.logs.push(log);
         st.radioN++; st.nextRadio = s.clock + RADIO_EVERY;
       }
       if (!st.rescue && s.clock - st.since >= DRIFT_AFTER) {
@@ -1914,6 +1924,7 @@
     merge(s, o);
     if (!s.tut || typeof s.tut !== 'object' || !s.tut.seen || typeof s.tut.seen !== 'object') s.tut = { seen: {} };
     s.v = VERSION; s.gv = GAME_VERSION;
+    s.words = W.repair(s.words);
     CREW_IDS.forEach(function (id) { if (!s.crew[id]) s.crew[id] = { status: 'ready', fatigue: 0, trips: 0, bond: null, lines: 0 }; });
     if (!Array.isArray(s.queue)) s.queue = [];
     if (!Array.isArray(s.diary)) s.diary = [];
@@ -1942,6 +1953,8 @@
     var used = Math.min(elapsed, OFFLINE_CAP);
     var before = { energy: s.total.energy, research: s.total.research, supplies: s.total.supplies, exotic: s.total.exotic, qlen: s.queue.length };
     if (used > 1) advance(s, used, rng, { offline: true });
+    var missed = W.awayLine(s, elapsed);
+    if (missed) diary(s, missed);
     s.wall = nowMs;
     return { elapsed: elapsed, used: used, capped: elapsed > OFFLINE_CAP,
       energy: s.total.energy - before.energy, research: s.total.research - before.research,
@@ -1974,7 +1987,7 @@
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
     launch: launch, launchAll: launchAll, railRows: railRows, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
-    diary: diary,
+    diary: diary, words: W,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,
     partFx: partFx, partText: partText, wsOpen: wsOpen, wsLineOpen: wsLineOpen, wsCost: wsCost, wsBonus: wsBonus, wsCanBuy: wsCanBuy, wsBuy: wsBuy, wsPick: wsPick,
     ocCost: ocCost, ocCanStart: ocCanStart, ocStart: ocStart, ocStop: ocStop, ocPush: ocPush, crank: crank, ocLeft: ocLeft, orbitPath: orbitPath, ratesAt: ratesAt, orbitTo: orbitTo, kitCost: kitCost, matMult: matMult,

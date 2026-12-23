@@ -355,3 +355,8 @@ body.hastip #toast { bottom: calc(76px + var(--tiph, 0px) + var(--safe-b)); }
 [data-theme=light] .csw.on .lamp.night { background: #2b8fd0; box-shadow: 0 0 8px #2b8fd0; }
 /* the opening animation follows the theme */
 [data-theme=light] #intro { background: radial-gradient(circle at 50% 45%, #ffe6d2, #e9e4f8 70%); }
+
+/* v0.3.10: crew chatter and the other log (colors come from the theme variables) */
+.chatter p { margin: 6px 0 0; font-size: 14px; } .chatter p b { margin-right: 4px; }
+.thread .foldb { display: block; }
+.tag.thtag { margin-left: 0; }
