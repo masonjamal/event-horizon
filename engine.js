@@ -5,7 +5,7 @@
   'use strict';
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.8.4b';
+  var GAME_VERSION = '0.3.9';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -108,7 +108,7 @@
   // ---------- v0.3.8: Overclock ----------
   // Burn supplies for a boost. Heat fills over 10 minutes and it stops by itself at 100, unless Push is on: then x2, the hull
   // suffers more and more, and at 150 it breaches. It never pushes while the app is closed.
-  var OC = { boost: 1.5, pushBoost: 2, secs: 600, max: 150, cool: 0.25, mins: 3, min: 150, drain: 0.5 };
+  var OC = { boost: 1.5, pushBoost: 2, secs: 600, max: 150, cool: 0.25, mins: 3, min: 150, drain: 0.5, bank: 0.5 };   // bank: a full crank makes the run up to 50% longer (v0.3.9)
   var OC_SYS = ['energy', 'research', 'supplies'];
 
   var RESCUE = {
@@ -353,7 +353,7 @@
       op: { solved: {}, active: null, frontier: 0 },  // Open Problems
       pin: null,                        // v0.3.1: pinned goal {k:'ring'} | {k:'micro',id:ringIndex} | {k:'op',id:problemId}
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
-      oc: { sys: null, heat: 0, push: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
+      oc: { sys: null, heat: 0, push: false, charge: 0, bank: 0 },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
@@ -653,6 +653,21 @@
     if (s.orbit <= 0) return no('Already at the safe orbit.');
     s.orbit--;
     return ok('Backed off to ' + ORBITS[s.orbit] + ' Rs');
+  }
+  // v0.3.9 Console orbit slider: total price to move in to a step (moving out is free), and the station's numbers there.
+  function orbitPath(s, to) {
+    var here = s.orbit, sum = { energy: 0, research: 0 };
+    for (; s.orbit < to && s.orbit < ORBITS.length - 1; s.orbit++) { var c = orbitCost(s); sum.energy += c.energy; sum.research += c.research; }
+    s.orbit = here; return sum;
+  }
+  function ratesAt(s, i) { var here = s.orbit; s.orbit = i; var r = rates(s); s.orbit = here; return r; }
+  function orbitTo(s, to) {
+    if (!(to >= 0 && to < ORBITS.length) || to !== Math.floor(to)) return no('No such orbit.');
+    if (to === s.orbit) return no('Already there.');
+    if (to < s.orbit) { s.orbit = to; return ok('Backed off to ' + ORBITS[to] + ' Rs'); }
+    if (!canPay(s, orbitPath(s, to))) return no('Not enough resources.');
+    var r; while (s.orbit < to) { r = orbitCloser(s); if (!r.ok) return r; }
+    return r;
   }
   function buildBay(s) {
     var cost = { energy: 100, supplies: 10 };
@@ -1400,16 +1415,25 @@
     if (!c.ok) return c;
     pay(s, ocCost(s));
     s.oc.sys = sys; s.oc.push = false;
+    s.oc.bank = s.oc.charge; s.oc.charge = 0;
     if (!s.flags.firstOverclock) { s.flags.firstOverclock = true; diary(s, 'something on the station is running much hotter than it was built to. i know the feeling.'); }
     return ok('Overclocking ' + sys + '.');
   }
-  function ocStop(s) { if (!s.oc.sys) return no('Nothing is overclocked.'); s.oc.sys = null; s.oc.push = false; return ok('Overclock off. Cooling.'); }
+  function ocStop(s) { if (!s.oc.sys) return no('Nothing is overclocked.'); s.oc.sys = null; s.oc.push = false; s.oc.bank = 0; return ok('Overclock off. Cooling.'); }
   function ocPush(s) {
     if (!s.oc.sys) return no('Nothing is overclocked.');
     s.oc.push = !s.oc.push;
-    if (!s.oc.push && s.oc.heat >= 100) { s.oc.sys = null; return ok('Overclock off. Cooling.'); }
+    if (!s.oc.push && s.oc.heat >= 100) { s.oc.sys = null; s.oc.bank = 0; return ok('Overclock off. Cooling.'); }
     return ok(s.oc.push ? 'Push armed: past 100 heat it keeps going, x2, and the hull pays.' : 'Push off: it stops at 100 heat.');
   }
+  // v0.3.9 Console: the scoop crank stores charge for the next overclock run. It makes no resources.
+  function crank(s, amt) {
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (!(amt > 0)) return no('');
+    s.oc.charge = Math.min(1, s.oc.charge + amt);
+    return ok();
+  }
+  function ocLeft(s) { return Math.max(0, 100 - s.oc.heat) / 100 * OC.secs * (1 + OC.bank * s.oc.bank); }   // seconds until a run stops by itself
   function breachNow(s, why) {
     if (s.breach) return;
     s.hull = 0; s.breach = true;
@@ -1420,10 +1444,10 @@
     var o = s.oc;
     if (!o.sys) { if (o.heat > 0) o.heat = Math.max(0, o.heat - OC.cool * h); return; }
     if (!live) o.push = false;                        // never push while the app is closed
-    if (s.breach) { o.sys = null; o.push = false; return; }
-    o.heat += h * 100 / OC.secs;
-    if (!o.push && o.heat >= 100 - 1e-6) { o.heat = 100; o.sys = null; }
-    else if (o.heat >= OC.max - 1e-6) { o.heat = OC.max; o.sys = null; o.push = false; breachNow(s, 'The overclock ran too hot and the hull split.'); }
+    if (s.breach) { o.sys = null; o.push = false; o.bank = 0; return; }
+    o.heat += h * 100 / (OC.secs * (o.heat < 100 ? 1 + OC.bank * o.bank : 1));
+    if (!o.push && o.heat >= 100 - 1e-6) { o.heat = 100; o.sys = null; o.bank = 0; }
+    else if (o.heat >= OC.max - 1e-6) { o.heat = OC.max; o.sys = null; o.push = false; o.bank = 0; breachNow(s, 'The overclock ran too hot and the hull split.'); }
   }
 
   // v0.3.7.1 -> v0.3.8 save upgrade (schema v5): materials, Workshop and Overclock. Missing fields come from newState(); junk is repaired.
@@ -1435,7 +1459,8 @@
     var off = w.offer && WS[w.offer.line] && Array.isArray(w.offer.list) ? w.offer.list.filter(good) : [];
     s.ws = { lv: { scoop: int(lv.scoop, 2000), lens: int(lv.lens, 2000), core: int(lv.core, 2000) }, parts: parts, offer: off.length ? { line: w.offer.line, list: off } : null };
     var c = s.oc && typeof s.oc === 'object' ? s.oc : {}, heat = Number(c.heat);
-    s.oc = { sys: OC_SYS.indexOf(c.sys) >= 0 ? c.sys : null, heat: isFinite(heat) && heat > 0 ? Math.min(heat, OC.max) : 0, push: c.push === true };
+    var unit = function (v) { v = Number(v); return isFinite(v) && v > 0 ? Math.min(v, 1) : 0; };
+    s.oc = { sys: OC_SYS.indexOf(c.sys) >= 0 ? c.sys : null, heat: isFinite(heat) && heat > 0 ? Math.min(heat, OC.max) : 0, push: c.push === true, charge: unit(c.charge), bank: unit(c.bank) };
     ['res', 'total'].forEach(function (g) { ['scrap', 'lens'].forEach(function (k) { if (!isFinite(s[g][k]) || s[g][k] < 0) s[g][k] = 0; }); });
     if (o && o.gv && o.v === 4 && s.clock > 30 && !s.flags['whatsnew_0.3.8']) {
       s.flags['whatsnew_0.3.8'] = true;
@@ -1708,7 +1733,7 @@
     diary: diary,
     WS: WS, WS_IDS: WS_IDS, PARTS: PARTS, PART_IDS: PART_IDS, SETS: SETS, SET_SIZE: SET_SIZE, OC: OC, OC_SYS: OC_SYS, GEAR_IDS: GEAR_IDS, resName: resName, STAT_NAMES: STAT_NAMES,
     partFx: partFx, partText: partText, wsOpen: wsOpen, wsLineOpen: wsLineOpen, wsCost: wsCost, wsBonus: wsBonus, wsCanBuy: wsCanBuy, wsBuy: wsBuy, wsPick: wsPick,
-    ocCost: ocCost, ocCanStart: ocCanStart, ocStart: ocStart, ocStop: ocStop, ocPush: ocPush, kitCost: kitCost, matMult: matMult,
+    ocCost: ocCost, ocCanStart: ocCanStart, ocStart: ocStart, ocStop: ocStop, ocPush: ocPush, crank: crank, ocLeft: ocLeft, orbitPath: orbitPath, ratesAt: ratesAt, orbitTo: orbitTo, kitCost: kitCost, matMult: matMult,
     XP: XP, XP_IDS: XP_IDS, EVENTS: EVENTS, EVENT_IDS: EVENT_IDS, EVENT_GAP: EVENT_GAP, EVENT_EXPIRE: EVENT_EXPIRE, HULL_FLOOR: HULL_FLOOR, TALLY_LINES: TALLY_LINES,
     eventChoices: eventChoices, chooseEvent: chooseEvent, fireEvent: fireEvent,
     RING: RING, OP: OP, OP_IDS: OP_IDS, FRONTIER: FRONTIER, BIG: BIG,

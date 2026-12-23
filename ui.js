@@ -14,7 +14,7 @@
   function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
   function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
-  var sel = { dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, resc: {} };
+  var sel = { oc: 'energy', orbit: null, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, resc: {} };
   var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
@@ -151,6 +151,8 @@
       case 'ws': return E.wsCanBuy(S, p[1]).ok;
       case 'wp': return Date.now() >= wsArm;
       case 'oc': return E.ocCanStart(S, p[1]).ok;
+      case 'lever': return !!S.oc.sys || E.ocCanStart(S, sel.oc).ok;
+      case 'oset': var t = orbitAim(); return t !== S.orbit && (t < S.orbit || E.canPay(S, E.orbitPath(S, t)));
       case 'u': return E.canPay(S, E.UPGRADES[p[1]].cost);
       case 'orbit': var c = E.orbitCost(S); return !!c && E.canPay(S, c);
       case 'bay': return E.canPay(S, { energy: 100, supplies: 10 });
@@ -229,8 +231,15 @@
       case 'mat': return fmt(S.res[p[1]]);
       case 'oct':
         if (S.oc.sys) return 'Boosting ' + S.oc.sys + ' \u00d7' + (S.oc.heat > 100 ? E.OC.pushBoost : E.OC.boost) + ' \u00b7 heat ' + Math.floor(S.oc.heat) + (S.oc.heat > 100 ? ' \u00b7 breach at ' + E.OC.max : '') +
-          (!S.oc.push ? ' \u00b7 stops in ' + fmtTime((100 - S.oc.heat) / 100 * E.OC.secs) : ' \u00b7 push armed');
+          (!S.oc.push ? ' \u00b7 stops in ' + fmtTime(E.ocLeft(S)) : ' \u00b7 push armed');
         return S.oc.heat > 0 ? 'Cooling: heat ' + Math.ceil(S.oc.heat) + ' \u00b7 ready in ' + fmtTime(S.oc.heat / E.OC.cool) : 'Cold and ready. ' + costStr(E.ocCost(S)) + ' per run, 10 minutes.';
+      case 'crank': var bonus = fmtTime(S.oc.charge * E.OC.bank * E.OC.secs);
+        return S.oc.charge >= 1 ? 'Full: next run +' + bonus : S.oc.charge > 0 ? 'Charge ' + Math.floor(S.oc.charge * 100) + '% \u00b7 next run +' + bonus : 'Hold or turn to charge';
+      case 'opre': var ot = orbitAim(), ra = E.ratesAt(S, ot), now = E.rates(S);
+        return (ot === S.orbit ? E.ORBITS[ot] + ' Rs' : E.ORBITS[S.orbit] + ' \u2192 ' + E.ORBITS[ot] + ' Rs') + ' \u00b7 yield \u00d7' + ra.yield.toFixed(2) + (ot === S.orbit ? '' : ' (now \u00d7' + now.yield.toFixed(2) + ')') +
+          ' \u00b7 ' + (ra.drain > ra.repair ? 'hull wears' : 'hull holds');
+      case 'oset': var ov = orbitAim();
+        return ov === S.orbit ? 'Slide to pick an orbit' : ov < S.orbit ? 'Back off to ' + E.ORBITS[ov] + ' Rs (free)' : 'Move in to ' + E.ORBITS[ov] + ' Rs \u00b7 ' + costStr(E.orbitPath(S, ov));
       case 'kit': return costStr(E.kitCost(S, p[1]));
       case 'chip': return lootText(E.tripLoot(S, p[1], sel.lead, gearSel()));
       case 'rcost': return costStr(E.rescueCost(S, p[1]));
@@ -292,6 +301,7 @@
       case 'hull': return S.hull / 100;
       case 'fat': return S.crew[p[1]].fatigue / 100;
       case 'oc': return S.oc.heat / E.OC.max;
+      case 'crank': return S.oc.charge;
       case 'exp': for (i = 0; i < S.expeds.length; i++) { var e = S.expeds[i]; if (e.id == p[1]) return (S.clock - e.start) / (e.end - e.start); } return 0;
       case 'resc': var st = E.findStrand(S, +p[1]); return st && st.rescue ? (S.clock - st.rescue.start) / (st.rescue.end - st.rescue.start) : 0;
       case 'xp': var xa = E.xpRunning(S, p[1]); return xa ? E.xpProgress(S, xa) : 0;
@@ -370,6 +380,9 @@
       if (k === 'oc') p.className = 'bar heat' + (S.oc.heat > 100 ? ' low' : S.oc.heat > 75 ? ' fat' : '');
       if (k === 'fat') p.className = 'bar' + (v > 0.6 ? ' fat' : '');
     }
+    n = document.querySelectorAll('[data-needle]');      // Console dials
+    for (i = 0; i < n.length; i++) n[i].style.transform = 'rotate(' + (needleVal(n[i].getAttribute('data-needle')) * 180 - 90).toFixed(1) + 'deg)';
+    document.body.classList.toggle('calm', milePlain());
     n = document.querySelectorAll('[data-can]');
     for (i = 0; i < n.length; i++) { var ok = can(n[i].getAttribute('data-can')); if (n[i].disabled === ok) n[i].disabled = !ok; }
     var dn = document.querySelector('#nav [data-id="deep"]');      // quiet ready dot: something on Deep is affordable (no popup, no sound)
@@ -397,12 +410,12 @@
     var h = '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>';
     if (E.wsOpen(S)) {
       if (!isWide()) {
-        h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Station'], ['ws', 'Workshop' + (S.ws.offer ? ' \u2022 pick' : '')]].map(function (v) {
+        h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Station'], ['con', 'Console' + (S.oc.sys ? ' \u2022' : '')], ['ws', 'Workshop' + (S.ws.offer ? ' \u2022 pick' : '')]].map(function (v) {
           return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
-        }).join('') + '</div>' + (stView === 'ws' ? '' : h);
+        }).join('') + '</div>' + (stView === 'mods' ? h : '');
         if (stView === 'ws') return h + pWorkshop();
-      }
-      h += pOverclock();
+        if (stView === 'con') return h + pConsole();
+      } else h += pConsole();
     }
     h += '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
@@ -463,13 +476,95 @@
     }
     return h;
   }
-  function pOverclock() {
-    var h = '<div class="card oc"><b>Overclock</b> <span class="muted small">burn supplies for a boost</span><div class="small" style="margin-top:4px" data-bind="oct"></div><div class="bar heat"><i data-bar="oc"></i></div>';
-    if (S.oc.sys) h += '<div class="chips"><button class="pick mini" data-act="ocstop">Stop</button><button class="pick mini' + (S.oc.push ? ' on' : '') + '" data-act="ocpush" aria-pressed="' + S.oc.push + '">Push past the limit</button></div>' +
+  // ---------- v0.3.9: the Console (scoop crank, Overclock lever and heat dial, orbit slider) ----------
+  function orbitAim() { return sel.orbit === null || sel.orbit === undefined ? S.orbit : sel.orbit; }
+  function needleVal(k) {
+    if (k === 'heat') return Math.min(1, S.oc.heat / E.OC.max);
+    var r = E.ratesAt(S, orbitAim());                    // hull stress against repair: the middle is break-even
+    return r.drain / (r.drain + r.repair);
+  }
+  function dial(key, redFrom) {
+    var a = Math.PI * (1 - redFrom), x = (50 + 40 * Math.cos(a)).toFixed(1), y = (50 - 40 * Math.sin(a)).toFixed(1);
+    return '<svg class="dial" viewBox="0 0 100 58" aria-hidden="true"><path class="d0" d="M10 50A40 40 0 0 1 90 50"/><path class="d1" d="M' + x + ' ' + y + 'A40 40 0 0 1 90 50"/>' +
+      '<line class="nd" data-needle="' + key + '" x1="50" y1="50" x2="50" y2="16"/><circle cx="50" cy="50" r="4"/></svg>';
+  }
+  function pConsole() {
+    var on = !!S.oc.sys, pos = on ? (S.oc.push ? 2 : 1) : 0, sys = S.oc.sys || sel.oc;
+    var h = '<div class="card oc console"><b>Console</b> <span class="muted small">finger, pen, mouse or keys</span><div class="cgrid">';
+    h += '<div class="cbox"><button type="button" class="crank" data-crank data-f="crank" aria-label="Scoop crank. Hold, turn, or press Space to charge the next overclock.">' +
+      '<svg viewBox="0 0 100 100" aria-hidden="true"><g class="wheel" style="transform:rotate(' + Math.round(crankDeg) + 'deg)"><circle class="rim" cx="50" cy="50" r="38"/>' +
+      '<path class="spoke" d="M50 12V88M12 50H88"/><circle class="knob" cx="50" cy="12" r="9"/></g><circle class="hub" cx="50" cy="50" r="8"/></svg></button>' +
+      '<div class="bar heat"><i data-bar="crank"></i></div><div class="small" data-bind="crank"></div></div>';
+    h += '<div class="cbox">' + dial('heat', 100 / E.OC.max) + '<div class="small muted">Overclock heat</div><div class="small" data-bind="oct"></div></div></div>';
+    h += '<div class="chips" role="group" aria-label="System to overclock">' + E.OC_SYS.map(function (k) {
+      return '<button class="pick mini' + (sys === k ? ' on' : '') + '" data-act="ocsys" data-id="' + k + '" data-f="oc-' + k + '" aria-pressed="' + (sys === k) + '"' + (on ? ' disabled' : '') + '>' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>';
+    }).join('') + '</div>';
+    h += '<input type="range" class="lever" min="0" max="2" step="1" value="' + pos + '" data-lever data-f="lever" data-can="lever" aria-label="Overclock lever" aria-valuetext="' + ['Off', 'On', 'Push past the limit'][pos] + '">' +
+      '<div class="marks small muted" aria-hidden="true"><span>Off</span><span>On</span><span>Push</span></div>' +
       (S.oc.push ? '<div class="small" style="color:var(--warn);margin-top:4px">Past 100 heat: \u00d72, rising hull stress, and a breach at 150.</div>' : '');
-    else h += '<div class="chips">' + E.OC_SYS.map(function (k) { return '<button class="pick mini" data-act="ocstart" data-id="' + k + '" data-can="oc:' + k + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>';
+    h += '<div class="orow">' + dial('stress', 0.5) + '<div><b class="small">Orbit</b> <span class="small muted">hull stress needle</span><div class="small" data-bind="opre"></div></div></div>' +
+      '<input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer">' +
+      '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
+      '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button>';
     return h + '</div>';
   }
+  function pullLever(v) {
+    var r;
+    if (v === 0) r = S.oc.sys ? E.ocStop(S) : null;
+    else if (!S.oc.sys) { r = E.ocStart(S, sel.oc); if (r.ok && v === 2) r = E.ocPush(S); if (r.ok) buzz(); }
+    else if ((v === 2) !== S.oc.push) r = E.ocPush(S);
+    if (r && r.msg) toast(r.msg);
+    rdCache.t = 0; nextCache = null; save(true); render();
+  }
+
+  // The crank: hold to charge (10 s to full), or turn it (5 turns to full). Pointer events, so pen, touch and mouse act the same.
+  var crankH = null, crankDeg = 0, grab = false;
+  function crankAdd(amt) { E.crank(S, amt); refresh(); }
+  function crankSpin(deg) {
+    if (milePlain()) return;
+    crankDeg = (crankDeg + deg) % 360;
+    var w = document.querySelectorAll('.crank .wheel'); for (var i = 0; i < w.length; i++) w[i].style.transform = 'rotate(' + crankDeg.toFixed(0) + 'deg)';
+  }
+  function angleAt(ev) { return Math.atan2(ev.clientY - crankH.cy, ev.clientX - crankH.cx) * 180 / Math.PI; }
+  function crankStop() {
+    if (!crankH) return;
+    clearInterval(crankH.timer); crankH = null; save(true);
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var t = ev.target.closest ? ev.target.closest('[data-crank],[data-lever],[data-orbit]') : null;
+    if (!t || ev.button > 0) return;
+    grab = true;                                                  // no re-render under a finger or pen
+    if (!t.hasAttribute('data-crank')) return;
+    ev.preventDefault(); crankStop();
+    var b = t.getBoundingClientRect();
+    crankH = { pid: ev.pointerId, cx: b.left + b.width / 2, cy: b.top + b.height / 2 };
+    crankH.a = angleAt(ev);
+    crankH.timer = setInterval(function () { crankAdd(0.01); crankSpin(6); }, 100);
+    try { t.setPointerCapture(ev.pointerId); } catch (e) {}
+    try { t.focus({ preventScroll: true }); } catch (e) {}
+    crankAdd(0.02);
+  });
+  document.addEventListener('pointermove', function (ev) {
+    if (!crankH || ev.pointerId !== crankH.pid) return;
+    var a = angleAt(ev), d = a - crankH.a; if (d > 180) d -= 360; if (d < -180) d += 360;
+    crankH.a = a;
+    if (Math.abs(d) < 90) { crankAdd(Math.abs(d) / 1800); crankSpin(d); }      // a jump across the hub does not count
+  });
+  function letGo() { crankStop(); setTimeout(function () { grab = false; }, 0); }  // after the range input has sent its change
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, letGo, true); });
+  window.addEventListener('blur', letGo);
+  document.addEventListener('keydown', function (ev) {
+    if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-crank')) return;
+    if ([' ', 'Enter', 'ArrowRight', 'ArrowUp'].indexOf(ev.key) < 0) return;
+    ev.preventDefault(); crankAdd(0.03); crankSpin(18); save(false);
+  });
+  document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('[data-crank]')) ev.preventDefault(); });
+  document.addEventListener('input', function (ev) {
+    if (ev.target.hasAttribute && ev.target.hasAttribute('data-orbit')) { sel.orbit = +ev.target.value; refresh(); }
+  });
+  document.addEventListener('change', function (ev) {
+    if (ev.target.hasAttribute && ev.target.hasAttribute('data-lever')) pullLever(+ev.target.value);
+  });
 
   function pExperiments() {
     if (!S.flags.xpIntro && !S.xp.active.length && !Object.keys(S.xp.done).length) return '';
@@ -904,7 +999,7 @@
     }
   }
   function render() {
-    var kept = keepFields();
+    var kept = keepFields(), ae = document.activeElement, fk = ae && ae.getAttribute && ae.getAttribute('data-f');
     renderNav();
     var wide = isWide();
     document.body.classList.toggle('wide', wide);
@@ -923,12 +1018,13 @@
     $('modal-root').innerHTML = modalHtml();
     drawnN = -1;
     restoreFields(kept);
+    if (fk) { var fe = document.querySelector('[data-f="' + fk + '"]'); if (fe) fe.focus({ preventScroll: true }); }
     refresh();
     lastSig = sigNow();
   }
 
   // ---------- actions ----------
-  var BUYS = ['wsbuy', 'wspick', 'ocstart', 'buy', 'upg', 'orbit', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
+  var BUYS = ['wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'rescue'];
   function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
@@ -937,8 +1033,8 @@
       case 'scoop': E.scoop(S); refresh(); return;
       case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
-      case 'orbit': r = E.orbitCloser(S); break;
-      case 'back': r = E.orbitBack(S); break;
+      case 'orbit': r = E.orbitCloser(S); sel.orbit = null; break;
+      case 'back': r = E.orbitBack(S); sel.orbit = null; break;
       case 'bay': r = E.buildBay(S); break;
       case 'hullkit': r = E.useHullKit(S); break;
       case 'dest': sel.dest = id; break;
@@ -950,9 +1046,8 @@
       case 'stview': stView = id; window.scrollTo(0, 0); break;
       case 'wsbuy': r = E.wsBuy(S, id); if (r.ok) wsArm = Date.now() + 700; break;
       case 'wspick': r = E.wsPick(S, +id); break;
-      case 'ocstart': r = E.ocStart(S, id); break;
-      case 'ocstop': r = E.ocStop(S); break;
-      case 'ocpush': r = E.ocPush(S); break;
+      case 'ocsys': sel.oc = id; break;
+      case 'orbitset': r = E.orbitTo(S, orbitAim()); if (r.ok) sel.orbit = null; break;
       case 'rescuer': sel.resc[id] = el.getAttribute('data-who'); break;
       case 'rescue': r = E.startRescue(S, +id, sel.resc[id], el.getAttribute('data-m')); break;
       case 'decode': r = E.decode(S, +id, +el.getAttribute('data-i')); break;
@@ -1145,7 +1240,7 @@
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
-    if (!hold && !uiDrag && sigNow() !== lastSig) render(); else refresh();
+    if (!hold && !uiDrag && !grab && sigNow() !== lastSig) render(); else refresh();
   }
 
   // v0.3.7.1: scene zoom buttons (the wheel, drag and pinch live in scene.js). Static DOM inside #stage, so a re-render never touches them.

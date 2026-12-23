@@ -15,6 +15,7 @@ def check(name, cond, extra=''):
 url = f'http://localhost:{PORT}/index.html?nointro'
 FIX = open(os.path.join(HERE, 'fixtures', 'save-v0.3.0.json'), encoding='utf8').read()
 SEED = "if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');var o=JSON.parse(" + json.dumps(FIX) + ");o.wall=Date.now()-5000;localStorage.setItem('eh_save_v1',JSON.stringify(o));}"
+wide_console = lambda pg: pg.viewport_size['width'] >= 1000
 FIT = "(()=>{const bad=[...document.querySelectorAll('.chip small,.chip b,.mats div,.offer .btn,.oc .pick,[data-act=gear]')].filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent);return {bad,sw:document.documentElement.scrollWidth,iw:innerWidth}})()"
 
 async def words(page, sel):      # v0.3.8.4: icons stand in for resource words; read them back through their labels
@@ -42,7 +43,7 @@ async def main():
             check(tag + 'no "exotic" anywhere on screen', 'exotic' not in (await page.inner_text('body')).lower())
             if not wide:
                 check(tag + 'six tabs still', await page.evaluate("document.querySelectorAll('#nav button').length") == 6)
-                check(tag + 'Station view has the Overclock card', await page.query_selector('#panel .oc') is not None)
+                check(tag + 'Station view offers the Console', await page.query_selector('#panel [data-act=stview][data-id=con]') is not None)
                 await page.click('[data-act=stview][data-id=ws]'); await page.wait_for_timeout(300)
             check(tag + 'Workshop shows three lines', await page.evaluate("document.querySelectorAll('[data-act=wsbuy]').length") == 3)
             check(tag + 'materials shown', (await page.inner_text('.mats')).count('500') == 1)
@@ -55,15 +56,16 @@ async def main():
             await page.click('[data-act=wspick][data-id="0"]'); await page.wait_for_timeout(300)
             check(tag + 'part fitted and listed', await page.evaluate("__EH.S.ws.parts.length===1 && !__EH.S.ws.offer") and 'Fitted parts' in await page.inner_text('#colM' if wide else '#panel'))
             if not wide: await page.click('[data-act=stview][data-id=mods]'); await page.wait_for_timeout(300)
-            await page.click('[data-act=ocstart][data-id=energy]'); await page.wait_for_timeout(600)
+            if not wide_console(page): await page.click('[data-act=stview][data-id=con]')
+            await page.click('[data-act=ocsys][data-id=energy]'); await page.locator('[data-lever]').fill('1'); await page.wait_for_timeout(600)
             t = await page.inner_text('[data-bind=oct]')
             check(tag + 'overclock running, heat shown', 'Boosting energy' in t and 'heat' in t and 'stops in' in t, t)
-            await page.click('[data-act=ocpush]'); await page.wait_for_timeout(300)
+            await page.locator('[data-lever]').fill('2'); await page.wait_for_timeout(300)
             check(tag + 'push arms with a warning', await page.evaluate("__EH.S.oc.push") and 'breach at 150' in await page.inner_text('.oc'))
             await page.evaluate("__EH.S.oc.heat=120"); await page.wait_for_timeout(500)
             check(tag + 'past 100: x2', '\u00d72' in await page.inner_text('[data-bind=oct]'))
-            await page.click('[data-act=ocstop]'); await page.wait_for_timeout(300)
-            check(tag + 'stop: cooling, buttons off', 'Cooling' in await page.inner_text('[data-bind=oct]') and await page.evaluate("[...document.querySelectorAll('[data-act=ocstart]')].every(e=>e.disabled)"))
+            await page.locator('[data-lever]').fill('0'); await page.wait_for_timeout(300)
+            check(tag + 'stop: cooling, buttons off', 'Cooling' in await page.inner_text('[data-bind=oct]') and await page.evaluate("document.querySelector('[data-lever]').disabled"))
             if not wide: await page.click('#nav button[data-id=trips]'); await page.wait_for_timeout(300)
             check(tag + 'five gear and kit choices', await page.evaluate("document.querySelectorAll('[data-act=gear]').length") == 5)
             await page.click('[data-act=gear][data-id=probes]'); await page.wait_for_timeout(400)

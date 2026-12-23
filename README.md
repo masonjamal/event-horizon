@@ -9,7 +9,7 @@ Open the Pages link for this repo on your phone, then use the browser menu: **Ad
 
 Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
 
-## What's in it (v0.3.8.4b)
+## What's in it (v0.3.9)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
@@ -57,6 +57,7 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 - Tests: `tests/unit_v033.mjs` (Worker with in-memory KV + two simulated devices), `tests/browser_v033.py` (phone and desktop contexts against `tests/dev_worker.mjs`, the real Worker code).
 
 ## Version history
+- **0.3.9 "Hands On"** the Console (Station > Console on phone, left column on PC): a scoop crank (hold or turn; a full charge makes the next overclock up to 50% longer before it stops at 100), an Overclock lever Off / On / Push with a heat dial (replaces the old Overclock card), and an orbit slider with a hull-stress needle (preview only until you press the button; moving in costs the same as single steps, moving out is free). Mouse, touch, pen and keyboard; still dials under reduced motion. No schema bump (`oc.charge`, `oc.bank` added). Backup: branch `backup-v0.3.8.4b`.
 - **0.3.3** cloud sync (Cloudflare Worker + KV), link codes, conflict rule with Swap, More > Cloud sync card. No save schema change (sync settings live outside the game save). Backup of the previous version: branch `backup-v0.3.2`.
 - **0.3.4** the Cloud sync address field is prefilled with the project Worker, so a new device only needs the link code (or just Create). Backup of the previous version: branch `backup-v0.3.3`.
 - **0.3.8** the Workshop: Debris trips bring Scrap, Photon Ring trips bring Lens glass; three endless softcapped lines (Scoop Array, Lens Works, Strange Core) cost a material plus supplies, and each level lets you pick 1 of 3 rolled parts (some with a catch, tags give set bonuses). Run kits (Rations, Probe swarm, Star charts) bought with supplies. Overclock: burn supplies for a 10 min boost, heat meter, optional push past the limit that can breach the hull. Exotic is now shown as **Strangelets** (internal key still `exotic`). Save schema v5 (`res.scrap`, `res.lens`, `ws`, `oc`). Backup of the previous version: branch `backup-v0.3.7.1`.
