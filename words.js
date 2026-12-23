@@ -247,6 +247,39 @@
     return { key: k + ':' + t + ':' + (ctx || ''), pair: k.split('+'), lines: lines };
   }
 
+  // ---------- v0.3.12 Away Team: trip cards, built from a place line + a situation + (sometimes) a lead's aside ----------
+  var BEAT_AT = {
+    debris: ['Grit on the visor.', 'Deep in the wreck field.', 'A torn hull blocks half the view.', 'Loose bolts ping off the ship.', 'Rust flakes drift past the lamp.', 'Inside a gutted cargo bay.', 'A dead tug rolls slowly overhead.', 'Cables everywhere, all of them cold.'],
+    ring:   ['Clean white light on every side.', 'On the bright lane of the ring.', 'The stars are drawn into thin lines.', 'Your own running lights arrive from behind.', 'Everything is sharp and glassy here.', 'Riding the ring at full glare.', 'The light goes round and comes back.', 'Not a shadow anywhere.'],
+    skirt:  ['Red dark, very slow.', 'Close to the edge now.', 'The lamp reaches about two metres.', 'Below is nothing at all.', 'The radio drops to a murmur.', 'Something tugs at the boots.', 'The clock on the dash crawls.', 'No stars on the downhill side.']
+  };
+  var BEAT_GOOD = {      // push on: the signs are steady
+    debris: ['Ahead the wreckage has settled and nothing is turning.', 'A wide gap is holding open and the plates are still.', 'The scrap cloud ahead is thinning out.', 'A cargo hold ahead, hatch open, frame solid.', 'The tumbling hull has drifted well clear.'],
+    ring:   ['The light ahead is even and the readings are flat.', 'The lane is steady and the flicker has stopped.', 'The glare is easing and the instruments agree.', 'A calm stretch: every gauge sits still.', 'The pulse from ahead is slow and regular.'],
+    skirt:  ['The pull has eased and the needle is steady.', 'The dark ahead is quiet and the hull has stopped creaking.', 'The tide reading is falling.', 'A still pocket ahead, and the tether hangs slack.', 'The signal ahead is clear and getting clearer.']
+  };
+  var BEAT_BAD = {       // push on: something is wrong
+    debris: ['Ahead the wreckage is spinning faster and hitting itself.', 'The gap is closing as a big plate swings in.', 'Something large is grinding toward the lane.', 'The hold ahead is buckling, frame cracked.', 'A fresh cloud of shards is spreading this way.'],
+    ring:   ['The light ahead is strobing and the readings jump.', 'A flare is building along the lane.', 'The instruments disagree with each other, badly.', 'The glare is climbing and the visor is complaining.', 'The pulse ahead is speeding up.'],
+    skirt:  ['The pull is rising and the needle will not settle.', 'The hull creaks louder with every metre.', 'The tide reading is climbing.', 'The tether is drawing tight on its own.', 'The signal ahead is breaking apart.']
+  };
+  var BEAT_OTHER = {
+    spend:  { debris: ['A jammed crate looks full. Open it with fresh cutters, or yank it.', 'The haul net is fraying. Patch it, or hope.', 'A sealed locker. Proper tools, or a boot.', 'A fuel cell hisses on a good pile. Cap it, or grab fast.'],
+              ring: ['The sample jar is fogging. Use a clean one, or keep going.', 'A collector vane is loose. Fix it, or let it flap.', 'The filter is nearly full. Swap it, or push it.', 'A bright knot of matter drifts by. Scoop it carefully, or lunge.'],
+              skirt: ['The tether reel is sticking. Grease it, or force it.', 'The lamp is dying over something good. New cell, or work blind.', 'Frost on the seals. Treat them, or carry on.', 'A slow, heavy cache. Winch it properly, or haul by hand.'] },
+    radio:  { debris: ['An old transmitter is still looping a cargo list.'], ring: ['A transmission has been circling the ring. Tune it.', 'A beacon pulses in colours. It might mark a cache.', 'Your own channel returns with extra notes on it.', 'Someone\u2019s survey log is still going round out here.'],
+              skirt: ['A very slow voice is reading coordinates. Tune it.', 'Something taps a pattern from below.', 'A red carrier wave, spelling something out.', 'An old crew log, stretched long. It may say where they stored things.'] },
+    path:   { debris: ['Three lanes through the heavy wreck cores. Take the lightest pull.', 'The big hulks have their own gravity. Pick the gentlest way through.', 'Plot a route between the wreck masses.'],
+              ring: ['Knots of mass along the ring. Take the lane with the least pull.', 'The wells bend the light three ways. Pick the weakest.', 'Thread between the wells.'],
+              skirt: ['Three ways down, each past deep wells. Take the lightest.', 'The wells are steep here. Pick the lane that pulls least.', 'Choose a line between the gravity wells.'] }
+  };
+  var BEAT_SAY = ['', '', 'Pip would go.', 'Rook is taking notes.', 'Vik says mind your gloves.', 'Flux is watching the charge.', 'Your call.', 'No rush. Some rush.'];
+  function beatText(s, dest, type, good) {
+    var mid = type === 'push' ? pick(s, 'b' + (good ? 'g' : 'b') + dest, (good ? BEAT_GOOD : BEAT_BAD)[dest]) : pick(s, 'b' + type + dest, BEAT_OTHER[type][dest]);
+    var say = pick(s, 'bsay', BEAT_SAY);
+    return pick(s, 'ba' + dest, BEAT_AT[dest]) + ' ' + mid + (say ? ' ' + say : '');
+  }
+
   function fresh() { return { n: 0, recent: [], thread: 0, rawRow: 0 }; }
   function repair(w) {
     var f = fresh();
@@ -258,7 +291,7 @@
   }
 
   var API = { fresh: fresh, repair: repair, radioLog: radioLog, sigLog: sigLog, hear: hear, THREAD: THREAD, awayLine: awayLine, rawLine: rawLine, caughtLine: caughtLine,
-    chatter: chatter, PAIRS: PAIRS, CHAT_EVERY: CHAT_EVERY, weather: weather, WX_EVERY: WX_EVERY, WX_LEN: WX_LEN, WXLINE: WXLINE, SIG_WX: SIG_WX, OPEN: OPEN, PLACE: PLACE, SELF: SELF, HULL: HULL, DEEP: DEEP, SIG_A: SIG_A };
+    beatText: beatText, BEAT_GOOD: BEAT_GOOD, BEAT_BAD: BEAT_BAD, chatter: chatter, PAIRS: PAIRS, CHAT_EVERY: CHAT_EVERY, weather: weather, WX_EVERY: WX_EVERY, WX_LEN: WX_LEN, WXLINE: WXLINE, SIG_WX: SIG_WX, OPEN: OPEN, PLACE: PLACE, SELF: SELF, HULL: HULL, DEEP: DEEP, SIG_A: SIG_A };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EHWords = API;
 })(typeof self !== 'undefined' ? self : this);

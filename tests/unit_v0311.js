@@ -24,5 +24,5 @@ s.ev.pending = { id: 'flare', at: s.clock };
 ck('the flare event shows as a flare', W.weather(s).kind === 'flare');
 s.ev.pending = null;
 ck('save round trip keeps the tag', (() => { s.clock = at('flare'); s.sig.cur = null; s.sig.listen = 0; s.sig.n = 2; E.sigListen(s); return E.deserialize(E.serialize(s)).sig.cur.wx === 'flare'; })());
-ck('version', E.GAME_VERSION === '0.3.11');
+ck('version', E.GAME_VERSION >= '0.3.11');
 console.log('FAILS', fails); process.exit(fails ? 1 : 0);

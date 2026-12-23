@@ -443,7 +443,7 @@
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
-      var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur) ? '<span class="badge"></span>' : '';
+      var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur || (tab !== 'trips' && E.beatsWaiting(S))) ? '<span class="badge"></span>' : '';
       return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || ((tab === 'stats' || tab === 'help') && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
   }
@@ -1068,7 +1068,8 @@
   }
   function dgShow(delay) {
     dgClear(); dg.phase = 'show'; dg.taps = []; dg.lit = -1; dgPaint();
-    var seq = E.decodeSeq(S, dg.sid, dg.idx);
+    dgCheck(); if (!dg) return;
+    var seq = dgSeq();
     dgLater(function () {
       dg.msg = 'Watch\u2026'; dgPaint();
       seq.forEach(function (p, n) {
@@ -1078,29 +1079,53 @@
       dgLater(function () { dg.phase = 'input'; dg.msg = 'Your turn: 0 of ' + seq.length; dgPaint(); }, seq.length * 650);
     }, delay);
   }
-  function dgOpen(sid, idx) { dgClear(); dg = { sid: sid, idx: idx, phase: 'show', taps: [], lit: -1, msg: 'Tuning\u2026' }; dgShow(500); }
+  function dgOpen(sid, idx, bi) { dgClear(); dg = { sid: sid, idx: idx, bi: bi, phase: 'show', taps: [], lit: -1, msg: 'Tuning\u2026' }; dgShow(500); }
   function dgClose() { dgClear(); dg = null; }
   function dgTap(p) {
-    if (!dg || dg.phase !== 'input') return;
-    var seq = E.decodeSeq(S, dg.sid, dg.idx);
+    dgCheck(); if (!dg || dg.phase !== 'input') return;
+    var seq = dgSeq();
     beep(p); dg.taps.push(p); dg.lit = p; dgPaint();
     var here = dg, n = dg.taps.length;
     dgLater(function () { if (dg === here && dg.taps.length === n) { dg.lit = -1; dgPaint(); } }, 220);
-    if (p !== seq[n - 1]) { E.decodePlay(S, dg.sid, dg.idx, dg.taps); save(true); dg.msg = 'Static. Watch again.'; dg.phase = 'show'; dgLater(function () { if (dg === here) dgShow(200); }, 700); dgPaint(); return; }
+    if (p !== seq[n - 1]) { if (dg.sid !== 'b') { E.decodePlay(S, dg.sid, dg.idx, dg.taps); save(true); } dg.msg = 'Static. Watch again.'; dg.phase = 'show'; dgLater(function () { if (dg === here) dgShow(200); }, 700); dgPaint(); return; }
     if (n < seq.length) { dg.msg = 'Your turn: ' + n + ' of ' + seq.length; dgPaint(); return; }
-    var r = E.decodePlay(S, dg.sid, dg.idx, dg.taps);
+    var r = dg.sid === 'b' ? E.beatPick(S, dg.idx, dg.bi, dg.taps) : E.decodePlay(S, dg.sid, dg.idx, dg.taps);
     dgClose(); buzz(); toast(r.msg); save(true); render();
   }
+  function dgSeq() { return dg.sid === 'b' ? E.beatSeq(E.findExped(S, dg.idx), dg.bi) : E.decodeSeq(S, dg.sid, dg.idx); }
   function dgCheck() {      // the log can vanish under the game (rescue, drift home, another save)
     if (!dg) return;
+    if (dg.sid === 'b') { var x = E.findExped(S, dg.idx); if (!x || !x.beats || !x.beats[dg.bi] || x.beats[dg.bi].done) dgClose(); return; }
     if (!dg.sid) { if (!S.sig.cur || S.sig.cur.n !== dg.idx) dgClose(); return; }
     var st = E.findStrand(S, dg.sid);
     if (!st || !st.logs[dg.idx] || st.logs[dg.idx].decoded) dgClose();
   }
   function pDecode() {
-    return '<div class="dg"><div class="dgmsg small" role="status">' + esc(dg.msg) + '</div><div class="small muted dgstreak">Streak ' + (S.op.streak || 0) + ' \u00b7 clean tune-ins speed up the running Open Problem</div><div class="dgpads">' + DGPADS.map(function (q, i) {
+    return '<div class="dg"><div class="dgmsg small" role="status">' + esc(dg.msg) + '</div>' + (dg.sid === 'b' ? '' : '<div class="small muted dgstreak">Streak ' + (S.op.streak || 0) + ' \u00b7 clean tune-ins speed up the running Open Problem</div>') + '<div class="dgpads">' + DGPADS.map(function (q, i) {
       return '<button class="dgpad p' + i + (dg.lit === i ? ' lit' : '') + '" data-act="dgpad" data-pad="' + i + '" aria-label="' + q[0] + '">' + q[1] + '</button>';
     }).join('') + '</div><div class="chips"><button class="pick mini" data-act="dgreplay">Replay</button><button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">Sound ' + (soundOn() ? 'on' : 'off') + '</button><button class="pick mini" data-act="dgclose">Close</button></div></div>';
+  }
+
+  // ---------- v0.3.12 Away Team: the card on a trip that is out ----------
+  var beatSeen = {}, BEAT_NAME = { push: 'Push on or turn back', spend: 'Spend or risk it', radio: 'Radio log', path: 'Between the wells' };
+  function beatArm(key) { if (!beatSeen[key]) beatSeen[key] = Date.now(); return Date.now() - beatSeen[key] > 600; }      // a new card ignores taps for a moment
+  function beatBtn(e, i, c, label, cls) { return '<button type="button" class="btn slim ' + cls + '" data-act="beat" data-id="' + e.id + '" data-i="' + i + '" data-c="' + c + '">' + label + '</button>'; }
+  function beatCard(e) {
+    if (!e.beats) return '';
+    var i = E.beatOpen(S, e), last = null, m = E.beatMult(e);
+    e.beats.forEach(function (b) { if (b.done) last = b; });
+    var tail = m !== 1 ? '<div class="small muted">Haul so far ' + (m > 1 ? '+' : '') + Math.round((m - 1) * 100) + '%</div>' : '';
+    if (i < 0) return last ? '<div class="small beatout" role="status">' + esc(last.out) + '</div>' + tail : '';
+    var b = e.beats[i], h = '<div class="beat ' + e.dest + '"><div class="small beathd">' + BEAT_NAME[b.type] + '</div><div class="small">' + esc(b.text) + '</div>';
+    beatArm(e.id + ':' + i);
+    if (b.type === 'push') h += '<div class="beatrow">' + beatBtn(e, i, 'push', 'Push on', 'alt') + beatBtn(e, i, 'back', 'Turn back', 'alt') + '</div>';
+    else if (b.type === 'spend') h += '<div class="beatrow">' + beatBtn(e, i, 'spend', 'Spend ' + costH(E.beatCost(S)) + '<br><small>sure +' + Math.round(E.BEAT.bonus * 100) + '%</small>', 'go') +
+      beatBtn(e, i, 'risk', 'Risk it<br><small>' + Math.round(E.BEAT.odds * 100) + '%: +' + Math.round(E.BEAT.riskWin * 100) + '%, else -' + Math.round(E.BEAT.riskLoss * 100) + '%</small>', 'alt') + '</div>';
+    else if (b.type === 'path') h += '<div class="beatrow">' + b.lanes.map(function (l, n) {
+      return '<button type="button" class="btn slim alt lane" data-act="beat" data-id="' + e.id + '" data-i="' + i + '" data-c="' + n + '" aria-label="Lane ' + (n + 1) + ', wells ' + l.join(', ') + '"><small>Lane ' + (n + 1) + '</small>' +
+        l.map(function (v) { return '<span class="well w' + v + '" aria-hidden="true">' + (v || '\u00b7') + '</span>'; }).join('') + '</button>'; }).join('') + '</div><div class="small muted">Add up each lane. Lowest total wins.</div>';
+    else h += dg && dg.sid === 'b' && dg.idx === e.id && dg.bi === i ? pDecode() : '<div class="beatrow"><button type="button" class="btn slim go" data-act="beattune" data-id="' + e.id + '" data-i="' + i + '">Tune in</button></div>';
+    return h + '</div>' + tail;
   }
 
   function pTrips() {
@@ -1143,7 +1168,7 @@
     if (S.expeds.length) {
       h += '<h2>Out now</h2>';
       S.expeds.forEach(function (e) {
-        h += '<div class="card"><div class="row"><div><b>' + E.CREW[e.lead].name + '</b> \u2192 ' + E.DESTS[e.dest].name + '</div><div class="small muted" data-bind="expt:' + e.id + '"></div></div><div class="bar"><i data-bar="exp:' + e.id + '"></i></div></div>';
+        h += '<div class="card"><div class="row"><div><b>' + E.CREW[e.lead].name + '</b> \u2192 ' + E.DESTS[e.dest].name + '</div><div class="small muted" data-bind="expt:' + e.id + '"></div></div><div class="bar"><i data-bar="exp:' + e.id + '"></i></div>' + beatCard(e) + '</div>';
       });
     }
     // planner
@@ -1173,6 +1198,7 @@
     h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
+    if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.BEAT.at[sel.dest].length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
     h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
       '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
@@ -1272,7 +1298,7 @@
 
   function sigNow() {
     return [tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
-      S.expeds.map(function (e) { return e.id; }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
+      S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
@@ -1407,6 +1433,11 @@
         var nx = nextUp();
         if (nx) r = nx.kind === 'ring' ? E.buildRing(S) : nx.kind === 'micro' ? E.buyMicro(S, nx.id) : E.startProblem(S, nx.id);
         nextCache = null; break;
+      case 'beat':
+        var bc = el.getAttribute('data-c'), bi = +el.getAttribute('data-i');
+        if (!beatArm(id + ':' + bi)) return;
+        r = E.beatPick(S, +id, bi, /^\d$/.test(bc) ? +bc : bc); break;
+      case 'beattune': if (!beatArm(id + ':' + el.getAttribute('data-i'))) return; dgOpen('b', +id, +el.getAttribute('data-i')); break;
       case 'dgopen': dgOpen(+id, +el.getAttribute('data-i')); break;
       case 'dgpad': dgTap(+el.getAttribute('data-pad')); return;
       case 'dgreplay': if (dg) dgShow(200); return;

@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.11';
+  var GAME_VERSION = '0.3.12';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -786,6 +786,75 @@
     return same !== undefined ? same : empty !== undefined ? empty : free[0];
   }
 
+  // ---------- v0.3.12 Away Team: event cards along a hand-sent trip ----------
+  // Never popups and never required: an unanswered card does nothing. A right pick adds to that trip's haul, a bad one can cost a little haul
+  // or some hull (never below HULL_FLOOR). Which cards a trip gets comes from the trip's id, not the dice, so a reload can not reroll them.
+  var BEAT = { at: { debris: [0.16, 0.5], ring: [0.14, 0.4, 0.66], skirt: [0.12, 0.33, 0.54, 0.74] }, types: { debris: ['push', 'spend', 'path'], ring: ['push', 'spend', 'radio', 'path'], skirt: ['push', 'spend', 'radio', 'path'] },
+    bonus: 0.05, riskWin: 0.08, riskLoss: 0.05, odds: 0.6, hull: 4, spendMins: 0.05, spendMin: 3, lo: 0.8, hi: 1.3 };
+  function mix(n) { var x = (Math.imul(n + 1, 2654435761) ^ 0x2f6e2b1) >>> 0; x = Math.imul(x ^ (x >>> 15), 2246822519) >>> 0; return (x ^ (x >>> 13)) >>> 0; }
+  function beatLanes(seed) {      // three lanes of three wells (size 0-3); exactly one lane has the lightest pull
+    var x = seed, lanes, sums, min;
+    do {
+      lanes = [0, 1, 2].map(function () { return [0, 1, 2].map(function () { x = mix(x); return x % 4; }); });
+      sums = lanes.map(function (l) { return l[0] + l[1] + l[2]; }); min = Math.min(sums[0], sums[1], sums[2]);
+    } while (sums.filter(function (v) { return v === min; }).length > 1);
+    return { lanes: lanes, best: sums.indexOf(min) };
+  }
+  function makeBeats(s, e) {
+    var pool = BEAT.types[e.dest], first = mix(e.id) % pool.length;
+    return BEAT.at[e.dest].map(function (f, i) {
+      var seed = mix(e.id * 97 + i * 13 + DEST_IDS.indexOf(e.dest)), b = { at: e.start + Math.round((e.end - e.start) * f), type: pool[(first + i) % pool.length], seed: seed };
+      if (b.type === 'push') b.good = !(mix(seed) & 1);
+      if (b.type === 'path') { var p = beatLanes(seed); b.lanes = p.lanes; b.best = p.best; }
+      b.text = W.beatText(s, e.dest, b.type, b.good);
+      return b;
+    });
+  }
+  function findExped(s, id) { for (var i = 0; i < s.expeds.length; i++) if (s.expeds[i].id === id) return s.expeds[i]; return null; }
+  function beatOpen(s, e) {      // the card waiting on this trip (its index), or -1
+    var b = e && e.beats;
+    for (var i = 0; b && i < b.length; i++) if (!b[i].done && s.clock >= b[i].at) return i;
+    return -1;
+  }
+  function beatsWaiting(s) { return s.expeds.some(function (e) { return beatOpen(s, e) >= 0; }); }
+  function beatSeq(e, i) { return decodeSeq(null, e.beats[i].seed % 100000 + 1, e.dest === 'skirt' ? 2 : 0); }
+  function beatCost(s) { return { supplies: minutesOf(s, 'supplies', BEAT.spendMins, BEAT.spendMin) }; }
+  function beatMult(e) { var m = 1; (e.beats || []).forEach(function (b) { if (b.done && isFinite(b.d)) m += b.d; }); return clamp(m, BEAT.lo, BEAT.hi); }
+  function beatRight(b) { return b.type === 'push' ? (b.good ? 'push' : 'back') : b.type === 'spend' ? 'spend' : b.type === 'path' ? b.best : null; }
+  function beatPick(s, expId, i, choice) {
+    var e = findExped(s, expId), b = e && e.beats && e.beats[i];
+    if (!b || b.done || s.clock < b.at) return no('That moment has passed.');
+    var d = 0, out = '', lost = 0;
+    if (b.type === 'push') {
+      if (choice !== 'push' && choice !== 'back') return no('');
+      if (choice === 'back') { d = b.good ? 0 : BEAT.bonus; out = b.good ? 'Turned back. It was clear, as it happens.' : 'Good call turning back.'; }
+      else if (b.good) { d = BEAT.bonus; out = 'Pushed on, and it paid.'; }
+      else { lost = BEAT.hull; out = 'That was a bad stretch.'; }
+    } else if (b.type === 'spend') {
+      if (choice === 'spend') {
+        var cost = beatCost(s);
+        if (!canPay(s, cost)) return no('Not enough supplies.');
+        pay(s, cost); d = BEAT.bonus; out = 'Done properly.';
+      } else if (choice === 'risk') {
+        var won = mix(b.seed + 7) % 100 < BEAT.odds * 100;
+        d = won ? BEAT.riskWin : -BEAT.riskLoss; out = won ? 'The gamble paid.' : 'The gamble did not pay. Some of the haul is gone.';
+      } else return no('');
+    } else if (b.type === 'path') {
+      if (choice !== 0 && choice !== 1 && choice !== 2) return no('');
+      if (choice === b.best) { d = BEAT.bonus; out = 'Clean run between the wells.'; }
+      else { lost = BEAT.hull; out = 'The wells grabbed on the way through.'; }
+    } else {
+      if (String(choice) !== String(beatSeq(e, i))) return no('Static. Try again.');
+      d = BEAT.bonus; out = 'Signal clear. The log points to more salvage.';
+    }
+    var was = s.hull;
+    s.flags.firstBeat = true;
+    if (lost) { hit(s, lost); lost = Math.round(was - s.hull); }
+    b.done = true; b.d = d; b.pick = choice === 'spend' || choice === 'risk' || choice === 'push' || choice === 'back' ? choice : 1;
+    b.out = out + (d ? ' Haul ' + (d > 0 ? '+' : '') + Math.round(d * 100) + '%.' : '') + (lost ? ' Hull -' + lost + '%.' : '');
+    return ok(b.out);
+  }
+
   function launch(s, dest, lead, gear, rail, byRepeat) {      // rail is only passed by a repeat trip or the launch switch
     gear = gear || {};
     var d = DESTS[dest];
@@ -800,6 +869,7 @@
     pay(s, cost);
     s.crew[lead].status = 'away';
     s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + d.dur, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, raw: isRaw(gear), pay: scale });
+    if (!byRepeat && !riskUnknown(s, dest)) { var out = s.expeds[s.expeds.length - 1]; out.beats = makeBeats(s, out); }      // repeat trips stay base pay
     var plan = { dest: dest, lead: lead, gear: {} };      // what Repeat last trip will relaunch on this rail
     GEAR_IDS.forEach(function (id) { if (gear[id]) plan.gear[id] = true; });
     if (isRaw(gear)) { plan.gear.raw = true; s.flags.firstRaw = true; }
@@ -929,6 +999,8 @@
     var scr = d.lootScrap ? Math.round(rint(rng, d.lootScrap[0], d.lootScrap[1]) * loot * mult * mm) : 0;
     var lns = d.lootLens ? Math.round(rint(rng, d.lootLens[0], d.lootLens[1]) * loot * mult * mm) : 0;
     var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult * (e.dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1)) : 0;
+    var bm = beatMult(e);
+    if (bm !== 1) { sup = Math.round(sup * bm); exo = exo ? Math.max(1, Math.round(exo * bm)) : 0; scr = Math.round(scr * bm); lns = Math.round(lns * bm); res = Math.round(res * bm); }
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     if (scr) gain(s, 'scrap', scr); if (lns) gain(s, 'lens', lns);
     var parts = [];
@@ -937,7 +1009,7 @@
     if (scr) parts.push('+' + scr + ' scrap');
     if (lns) parts.push('+' + lns + ' lens glass');
     if (res) parts.push('+' + res + ' research');
-    var summary = parts.join(', ') || 'nothing';
+    var summary = (parts.join(', ') || 'nothing') + (bm !== 1 ? ' (on the way: ' + (bm > 1 ? '+' : '') + Math.round((bm - 1) * 100) + '%)' : '');
 
     if (!fail) {
       s.trips[e.dest]++;
@@ -1944,6 +2016,9 @@
     migrateAuto(s);
     migrateSig(s);
     migrateCon(s);
+    s.expeds.forEach(function (e) {      // v0.3.12: junk beat cards are dropped, the trip itself is kept
+      if (e.beats !== undefined && !(Array.isArray(e.beats) && e.beats.every(function (b) { return b && BEAT.types.ring.indexOf(b.type) >= 0 && isFinite(b.at) && (b.type !== 'path' || Array.isArray(b.lanes)); }))) delete e.beats;
+    });
     sanitize(s);
     return s;
   }
@@ -1978,6 +2053,7 @@
   }
 
   var API = {
+    BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,
     CON: CON, repairCost: repairCost, handRepair: handRepair, vent: vent, setSwitch: setSwitch, ping: ping, dialSpot: dialSpot, dialStrength: dialStrength, dialLocked: dialLocked, dialLock: dialLock, advise: advise,
     VERSION: VERSION, GAME_VERSION: GAME_VERSION, OFFLINE_CAP: OFFLINE_CAP, DILATION_RATIO: DILATION_RATIO,
     CREW: CREW, CREW_IDS: CREW_IDS, BUILDINGS: BUILDINGS, BUILDING_IDS: BUILDING_IDS, UPGRADES: UPGRADES, UPGRADE_IDS: UPGRADE_IDS,

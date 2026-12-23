@@ -34,6 +34,7 @@ function botSecond(sec) {
     const r = EH.CREW_IDS.filter(c => EH.crewHome(s, c));
     if (r.length) for (const m of ['tether', 'probe']) if (EH.startRescue(s, st.id, r[0], m).ok) break;
   }
+  if (process.env.BEATS !== '0') for (const e of s.expeds) { const i = EH.beatOpen(s, e); if (i < 0) continue; const b = e.beats[i]; EH.beatPick(s, e.id, i, b.type === 'radio' ? EH.beatSeq(e, i) : EH.beatRight(b)); }   // v0.3.12: a perfect player (BEATS=0 ignores every card)
   workshop();
   deep();
 }
