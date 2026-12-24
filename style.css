@@ -513,3 +513,17 @@ body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: 
 #fallfx div { position: absolute; left: 12px; right: 12px; bottom: 12%; text-align: center; color: #e8f4ff; font-weight: 600; text-shadow: 0 1px 6px #000; }
 #fallfx.still canvas { display: none; }
 #fallfx.still div { top: 50%; bottom: auto; transform: translateY(-50%); }
+
+/* v0.4.1: choose your signal */
+#signalfx { position: fixed; inset: 0; z-index: 45; background: rgba(3, 2, 8, .96); overflow-y: auto; padding: 14px; display: flex; }
+.sigbox { margin: auto; width: 100%; max-width: 460px; }
+.sigbox h2 { margin: 0 0 4px; }
+.sigcard, .sigchal { display: block; width: 100%; margin-top: 10px; text-align: left; }
+.sigcard { border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.sigcard:hover, .sigcard:focus-visible { border-color: var(--accent); }
+.sigcard b, .sigcard span, .sigchal b, .sigchal span { display: block; }
+.sigcard span { font-size: 14px; margin-top: 2px; }
+.sigcard .good { color: var(--good); }
+.sigcard .bad { color: var(--warn); }
+.sigrow { display: flex; gap: 8px; margin: 10px 0 6px; }
+.sigrow .btn { flex: 1; margin: 0; }

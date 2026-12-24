@@ -13,6 +13,8 @@
       text: 'Go to Trips and send a rescuer. Tune in the radio logs first: it lowers the risk. Nobody is lost for good, they drift home eventually.' },
     { id: 'fall', title: 'All the way down', when: function (s) { return s.obs.rings >= 5 && !s.meta.runs; },
       text: 'Five rings is enough to fall in on purpose. The Deep tab shows what you keep, what resets and how many Echoes you would get. No rush: waiting earns more.' },
+    { id: 'signal', title: 'A signal per run', when: function (s) { return !!(s.meta.signal || s.meta.chal); },
+      text: 'Your signal is on the Deep tab. The twist lasts until you fall again. A challenge pays extra Echoes if you reach ring 5 and fall, and you can drop it any time.' },
     { id: 'welcome', title: 'Welcome aboard', when: function () { return true; }, done: function (s) { return s.bld.collector > 0; },
       text: 'I\'m Vik. This station sits next to a black hole and you keep it growing. Start by tapping Scoop plasma on the Station tab for energy.' },
     { id: 'collector', title: 'Let it work for you', when: function (s) { return s.total.energy >= 10; }, done: function (s) { return s.bld.collector > 0; },
@@ -92,6 +94,7 @@
     if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, radio and crew comfort, and a launch switch that sends every free rail on its last trip.']);
     if (s.flags.xpIntro) g.push(['Experiments', 'Timed projects on the Station tab. Each unlocks a bigger upgrade.']);
     if (s.obs.rings >= 5 || s.meta.runs) g.push(['Falling in', 'From ring 5, hold the button on the Deep tab to start over with Echoes. Kept: mastery, bonds, relics, places, the hole\u2019s diary, the other log, stats and settings. Reset: resources, modules, rings, Workshop, orbit, experiments and Open Problems. After a fall your first five rings cost half. Everyone has to be home. Cloud sync always keeps the later run.']);
+    if (s.meta.runs) g.push(['Signals', 'After a fall you choose a signal: one of three twists, each with a catch, and an optional challenge for more Echoes. One reroll is free; more cost 1, 2, 3 Echoes. A plain run is fine too. Clearing a challenge unlocks a harder level of it that pays more.']);
     if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems stay until you choose to fall in. Pin one with the star to see how long until you can afford it.']);
     return g;
   }

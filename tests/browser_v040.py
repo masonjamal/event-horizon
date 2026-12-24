@@ -42,7 +42,7 @@ async def main():
             await wait(5000)
             check(t + 'fall scene ends', await g.locator('#fallfx').count() == 0)
             check(t + 'run reset', await ev('__EH.S.obs.rings') == 0 and await ev('__EH.S.meta.bank') > 0)
-            await clear(); await deeptab(); bank = await ev('__EH.S.meta.bank')
+            await clear(); await g.click('[data-act=plain]'); await wait(400); await clear(); await deeptab(); bank = await ev('__EH.S.meta.bank')
             await g.click('[data-act=echo][data-id=out]'); await wait(500)
             check(t + 'shop buy', await ev('__EH.S.meta.shop.out') == 1 and await ev('__EH.S.meta.bank') < bank)
             await g.screenshot(path=f'{SHOTS}/v040-{w}-shop.png')

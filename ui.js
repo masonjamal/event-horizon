@@ -693,7 +693,7 @@
     return '<div><button type="button" class="pick csw' + (on ? ' on' : '') + '" data-act="sw" data-id="' + k + '" data-f="sw-' + k + '" data-help="' + k + '" aria-pressed="' + on + '"><i class="lamp ' + k + '"></i>' + label + '</button>' + helpLine(k) + '</div>';
   }
   function pickLead() {      // shared by the trip card and the launch switch: keep the chosen lead if home, else the first one that is
-    var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id); });
+    var home = E.CREW_IDS.filter(function (id) { return E.crewHome(S, id) && !E.leadBlock(S, id); });
     if (!sel.lead || home.indexOf(sel.lead) < 0) sel.lead = home[0] || null;
     return home;
   }
@@ -1092,7 +1092,7 @@
   // ---------- v0.4.0 Echoes: the fall-in card and shop (Deep tab) ----------
   function echoLine() {
     var g = E.echoGain(S);
-    return 'You would get ' + g.total + ' Echoes: ' + g.rings + ' rings, ' + g.problems + ' problems, ' + g.workshop + ' Workshop, ' + g.materials + ' materials' + (g.edge ? ', ' + g.edge + ' from the last orbit' : '') + '.';
+    return 'You would get ' + g.total + ' Echoes: ' + g.rings + ' rings, ' + g.problems + ' problems, ' + g.workshop + ' Workshop, ' + g.materials + ' materials' + (g.edge ? ', ' + g.edge + ' from the last orbit' : '') + (g.chal ? ', ' + g.chal + ' from the challenge' : '') + '.';
   }
   function pFall() {
     if (!E.fallShows(S)) return '';
@@ -1123,13 +1123,42 @@
     }).join('') + '</div>';
     return h;
   }
+  // ---------- v0.4.1: choose your signal (a screen after a fall; waits if closed) ----------
+  var chalOn = false;
+  function signalHtml() {
+    if (!E.signalPending(S) || fallAnim) return '';
+    var o = E.signalOffer(S), m = S.meta, h = '';
+    h += '<div id="signalfx" role="dialog" aria-modal="true" aria-label="Choose your signal"><div class="sigbox"><h2>Choose your signal</h2>' +
+      '<div class="small muted">' + (o.late ? 'This one arrived late, for the run you are on. Pick one twist.' : 'Nix: "Three of them, all yours. Pick the one you can live with."') + ' It lasts until you fall again.</div>';
+    h += o.twists.map(function (id) {
+      var t = E.TWIST[id];
+      return '<button type="button" class="sigcard" data-act="signal" data-id="' + id + '" data-f="sig-' + id + '"><b>' + t.name + '</b><span class="good">' + t.good + '</span><span class="bad">Catch: ' + t.bad + '</span></button>';
+    }).join('');
+    if (o.challenge) {
+      var c = E.CHAL[o.challenge.id], lv = o.challenge.level;
+      h += '<button type="button" class="pick sigchal' + (chalOn ? ' on' : '') + '" data-act="sigchal" data-f="sigchal" aria-pressed="' + chalOn + '"><b>' + (chalOn ? '\u2713 ' : '') + 'Challenge: ' + c.name + (lv > 1 ? ' ' + ['', 'I', 'II', 'III'][lv] : '') + ' \u00b7 +' + Math.round(E.CHAL_PAY * lv * 100) + '% Echoes</b><span class="small">' + c.rules[lv - 1] + ' Optional. Clear it by reaching ring 5 and falling again.</span></button>';
+    }
+    h += '<div class="sigrow"><button type="button" class="btn slim" data-act="reroll" data-f="reroll"' + (m.bank < o.cost ? ' disabled' : '') + '>Reroll \u00b7 ' + (o.cost ? o.cost + ' Echoes' : 'free') + '</button>' +
+      '<button type="button" class="btn slim" data-act="plain" data-f="plain">Plain run</button></div><div class="small muted">You have ' + m.bank + ' Echoes. Playing on two devices? Reload both before picking.</div></div></div>';
+    return h;
+  }
+  function pSignal() {
+    var m = S.meta, t = E.TWIST[m.signal], c = m.chal;
+    if (!m.runs || (!t && !c)) return '';
+    var h = '<div class="card"><b>This run\u2019s signal</b>';
+    if (t) h += '<div class="small" style="margin-top:6px"><b>' + t.name + '</b> ' + t.good + ' <span class="muted">Catch: ' + t.bad + '</span></div>';
+    if (c) h += '<div class="small" style="margin-top:6px"><b>Challenge: ' + E.CHAL[c.id].name + (c.level > 1 ? ' ' + ['', 'I', 'II', 'III'][c.level] : '') + '</b> ' + E.CHAL[c.id].rules[c.level - 1] + ' <span class="muted">+' + Math.round(E.CHAL_PAY * c.level * 100) + '% Echoes when you fall.</span></div>' +
+      '<button type="button" class="btn slim" data-act="dropchal" data-f="dropchal">' + (dropArm > Date.now() ? 'Tap again to drop it' : 'Drop challenge') + '</button>';
+    return h + '</div>';
+  }
+  var dropArm = 0;
   function pDeep() {
     if (!S.flags.deep) return '<div class="card muted">Nothing this deep yet. Bring back some Strangelets and keep the labs running.</div>';
     var nx = nextUp();
     var h = '<div class="card next"><div class="muted small" data-bind="nexthd"></div><div class="small" data-bind="next"></div>' + (nx && nx.pinned ? '<div class="bar"><i data-bar="next"></i></div>' : '') +
       '<button class="btn go" data-act="next" data-can="next">Do it</button></div>';
     if (S.obs.rings) h += '<button class="btn alt" data-act="tuneall" data-can="tuneall">Tune all affordable \u00b7 <span data-bind="tuneall"></span></button>';
-    return h + (E.fallWhy(S) ? pRings() + pProblems() + pFall() : pFall() + pRings() + pProblems());
+    return h + pSignal() + (E.fallWhy(S) ? pRings() + pProblems() + pFall() : pFall() + pRings() + pProblems());
   }
   function fmtLong(sec) {
     sec = Math.max(0, Math.floor(sec));
@@ -1342,15 +1371,15 @@
     }).join('') + '</div>';
     var home = pickLead();
     h += '<div class="small muted" style="margin-top:12px">Lead</div><div class="chips">' + E.CREW_IDS.map(function (id) {
-      var ok = home.indexOf(id) >= 0;
-      return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : S.crew[id].status) + '</small></button>';
+      var ok = home.indexOf(id) >= 0 && !E.leadBlock(S, id);
+      return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : E.leadBlock(S, id) && E.crewHome(S, id) ? 'not this run' : S.crew[id].status) + '</small></button>';
     }).join('') + '</div>';
     h += '<div class="small muted" style="margin-top:12px">Gear (used up each trip)</div><div class="chips">' + E.GEAR_IDS.filter(function (id) { return E.KIT_IDS.indexOf(id) < 0; }).map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '">' + g.name +
         '<small>' + costH(g.cost) + ' \u00b7 ' + Math.round(g.risk * 100) + '% risk</small></button>';
     }).join('') + '</div>';
-    h += '<div class="small muted" style="margin-top:12px">Kits</div><div class="kits">' + E.KIT_IDS.map(function (id) {
+    h += E.kitsBanned(S) ? '<div class="small muted" style="margin-top:12px">No Kits challenge: kits are off this run.</div>' : '<div class="small muted" style="margin-top:12px">Kits</div><div class="kits">' + E.KIT_IDS.map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick kit' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '" aria-label="' + g.name + ', ' + g.fx + '" title="' + g.name + ': ' + g.fx + '">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true">' + KIT_ICONS[id] + '</svg><b>' + KIT_SHORT[id] + '</b><small>' + g.fx + '</small><small data-bind="kit:' + id + '"></small></button>';
@@ -1362,7 +1391,7 @@
     if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.beatTimes(sel.dest, selLen()).length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
     h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
-      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
+      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
     h += '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
     return h;
   }
@@ -1498,7 +1527,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, JSON.stringify([S.meta.runs, S.meta.bank, S.meta.shop, S.meta.keep, S.meta.pick]), E.fallWhy(S), showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), window.EHHum.muteBg(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg, JSON.stringify(S.pw), JSON.stringify(S.post), S.al.cur ? S.al.cur.sys + S.al.cur.exp : ''].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, JSON.stringify([S.meta.runs, S.meta.bank, S.meta.shop, S.meta.keep, S.meta.pick, S.meta.signal, S.meta.chal, S.meta.pickRun, S.meta.rerolls, S.meta.lead, !!fallAnim]), E.fallWhy(S), showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), window.EHHum.muteBg(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg, JSON.stringify(S.pw), JSON.stringify(S.post), S.al.cur ? S.al.cur.sys + S.al.cur.exp : ''].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1579,7 +1608,9 @@
     if (!wide) p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
-    $('modal-root').innerHTML = modalHtml();
+    var sf = $('signalfx'), sy0 = sf ? sf.scrollTop : 0;
+    $('modal-root').innerHTML = modalHtml() || signalHtml();
+    if ((sf = $('signalfx'))) sf.scrollTop = sy0;
     drawnN = -1;
     restoreFields(kept);
     if (turned && scene) scene.resize();
@@ -1590,7 +1621,7 @@
   }
 
   // ---------- actions ----------
-  var BUYS = ['echo', 'wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'fire', 'rescue'];
+  var BUYS = ['reroll', 'signal', 'echo', 'wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'fire', 'rescue'];
   function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
@@ -1615,6 +1646,11 @@
       case 'dest': sel.dest = id; break;
       case 'len': sel.len = +id; break;
       case 'lead': sel.lead = id; break;
+      case 'signal': r = E.pickSignal(S, id, chalOn); chalOn = false; clearGear(); break;
+      case 'plain': r = E.pickSignal(S, null, chalOn); chalOn = false; break;
+      case 'sigchal': chalOn = !chalOn; break;
+      case 'reroll': r = E.rerollSignal(S); chalOn = false; break;
+      case 'dropchal': if (dropArm > Date.now()) { r = E.dropChallenge(S); dropArm = 0; } else { dropArm = Date.now() + 4000; setTimeout(function () { lastSig = ''; }, 4100); } break;
       case 'gear': sel[id] = !sel[id]; if (sel[id] && E.KIT_IDS.indexOf(id) >= 0) sel.raw = false; break;
       case 'raw': sel.raw = !sel.raw; if (sel.raw) E.KIT_IDS.forEach(function (k) { sel[k] = false; }); break;
       case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel(), undefined, false, selLen()); if (r.ok) clearGear(); break;
@@ -1900,7 +1936,7 @@
     var LINES = [[0, 'The station lets go.'], [3600, ''], [5200, 'A new signal. It is your own.'], [6600, echoes + ' Echoes. Build again.']];
     var w = st.clientWidth || 360, h = st.clientHeight || 220, k = window.devicePixelRatio || 1, c = cv.getContext('2d'), t0 = performance.now(), raf = 0;
     cv.width = w * k; cv.height = h * k;
-    function end() { cancelAnimationFrame(raf); clearTimeout(fallAnim); fallAnim = null; box.remove(); }
+    function end() { cancelAnimationFrame(raf); clearTimeout(fallAnim); fallAnim = null; box.remove(); lastSig = ''; render(); }
     box.addEventListener('click', function (ev) { ev.stopPropagation(); end(); });
     fallAnim = setTimeout(end, still ? 5000 : 8200);
     if (still) { box.className = 'still'; txt.textContent = 'You fell in. A new signal arrived: your own. ' + echoes + ' Echoes. Tap to continue.'; return; }

@@ -30,7 +30,7 @@ function botSecond(sec) {
   if (s.hull > 70 && process.env.ORBIT !== 'far') EH.orbitCloser(s);
   if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
     for (const d of EH.DEST_IDS.filter(d => EH.destUnlocked(s, d)).reverse()) {
-      const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
+      const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && !EH.leadBlock(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
       // v0.3.12.1: LEN=long sends the longest run mastery allows (LEN=away only as the session ends); ORBIT=far stays at the start orbit
       const lv = process.env.LEN === 'long' || (process.env.LEN === 'away' && sec > sessLen - 30) ? EH.destLevel(s, d) : 0;
       if (leads.length && EH.launch(s, d, leads[0], { tether: s.res.supplies > 60 }, undefined, false, lv).ok) break;
@@ -93,7 +93,11 @@ for (let day = 1; day <= DAYS; day++) {
   }
   deep();
   if (process.env.FALL && !s.meta.runs && s.obs.rings >= 5 && !EH.fallWhy(s)) {      // v0.4.0: FALL=1 falls once at ring 5 and shops
-    const g = EH.echoGain(s).total, first = milestones.ring5, at = s.clock / 86400; s = EH.fallIn(s).state;
+    const g = EH.echoGain(s).total, first = milestones.ring5, at = s.clock / 86400; s = EH.fallIn(s).state; if (process.env.TWIST || process.env.CHAL) {      // v0.4.1: TWIST=<id> and/or CHAL=<id>[:level] for run two
+      const tw = process.env.TWIST || null; for (let k = 0; tw && k < 6 && !EH.signalOffer(s).twists.includes(tw); k++) s.meta.rerolls++;
+      const p = EH.pickSignal(s, tw, false); if (!p.ok) throw new Error(p.msg); s.meta.rerolls = 0;
+      if (process.env.CHAL) { const [id, lv] = process.env.CHAL.split(':'); s.meta.chal = { id, level: +lv || 1 }; }
+    }
     for (const id of ['mods', 'rail', 'out', 'fast', 'out', 'mods', 'perk', 'part', 'out', 'out']) EH.buyEcho(s, id);
     console.log('FELL', JSON.stringify({ day: +at.toFixed(2), ring5: +first.toFixed(2), echoes: g, shop: s.meta.shop, left: s.meta.bank }));
     for (const k in milestones) delete milestones[k]; fellAt = at;

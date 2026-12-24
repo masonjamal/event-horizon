@@ -5,8 +5,8 @@
   'use strict';
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
-  var VERSION = 6;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.4.0';
+  var VERSION = 7;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.4.1';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -565,9 +565,10 @@
     em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy') * (s.con.night ? 1 - CON.nightEnergy : 1);
     rm *= (1 + wsBonus(s, 'lens')) * all * (1 + pf.add.research) * ocMult(s, 'research');
     sm *= all * (1 + pf.add.supplies) * (1 + pf.bad.supplies) * ocMult(s, 'supplies');
+    em *= sigMul(s, 'energy'); rm *= sigMul(s, 'research'); sm *= sigMul(s, 'supplies');
     em *= stationMult(s, 'energy'); rm *= stationMult(s, 'research'); sm *= stationMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
-    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 - xpBonus(s, 'hawk')) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress);
+    var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 - xpBonus(s, 'hawk')) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress) * sigStress(s);
     if (s.oc.sys && s.oc.heat > 100) drain += OC.drain * (s.oc.heat - 100) / (OC.max - 100);      // pushing past the limit
     var repair = (0.05 + (vikHome ? 0.03 : 0)) * (has(s, 'nano') ? 2 : 1) * (has(s, 'cryo') ? 1.5 : 1) * (1 + perk(s, 'repair')) * (1 + pf.add.repair);
     return {
@@ -670,7 +671,7 @@
   function tripRisk(s, dest, lead, gear, len, extra) {      // extra = locked in at launch
     var r = DESTS[dest].risk + crewRisk(s, lead);
     if (dest === 'skirt' && has(s, 'skirtmap')) r -= 0.08;
-    r += perk(s, 'risk') + partFx(s).bad.risk;
+    r += perk(s, 'risk') + partFx(s).bad.risk + sigRisk(s);
     r += extra === undefined ? tripExtra(s, dest, len) : extra;
     GEAR_IDS.forEach(function (id) { if (gear && gear[id]) r += GEAR[id].risk; });
     if (alertFor(s, gear)) r -= CON.alertRisk;
@@ -1010,10 +1011,13 @@
 
   function launch(s, dest, lead, gear, rail, byRepeat, len) {      // rail is only passed by a repeat trip or the launch switch
     gear = gear || {};
+    if (byRepeat && noRepeat(s)) return no('No Kits: no Repeat this run.');
+    if (kitsBanned(s)) { var bare = {}; for (var gk in gear) if (KIT_IDS.indexOf(gk) < 0) bare[gk] = gear[gk]; gear = bare; }
     var d = DESTS[dest];
     if (!d || !s.bayBuilt) return no('No launch bay.');
     if (!destUnlocked(s, dest)) return no('Destination locked.');
     if (!CREW[lead] || !crewHome(s, lead)) return no('That crew member is not available.');
+    if (leadBlock(s, lead)) return no(leadBlock(s, lead));
     if (activeCount(s) >= bayCap(s)) return no('Launch rail is busy.');
     var want = len > 0 ? Math.min(3, len | 0) : 0;      // the saved plan keeps this; a repeat trip itself is always short
     if (!byRepeat && want > destLevel(s, dest)) return no('More mastery needed for that run.');
@@ -1024,6 +1028,7 @@
     if (rail === undefined) rail = pickRail(s, lead);
     pay(s, cost);
     s.crew[lead].status = 'away';
+    if (chalAt(s, 'onelead')) s.meta.lead = lead;
     s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + tripDur(s, dest, run), len: run, K: payK(s, dest, run), xr: tripExtra(s, dest, run), orb: s.orbit, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, raw: isRaw(gear), pay: scale });
     if (!byRepeat && !riskUnknown(s, dest)) { var out = s.expeds[s.expeds.length - 1]; out.beats = makeBeats(s, out); }      // repeat trips stay base pay
     var plan = { dest: dest, lead: lead, gear: {}, len: want };      // what Repeat last trip will relaunch on this rail
@@ -1051,10 +1056,12 @@
       if (rows.filter(function (r) { return r.ok; }).length >= bayCap(s) - activeCount(s)) break;
       if (!p) why = 'no saved trip yet';
       else if (!crewHome(s, p.lead)) why = CREW[p.lead].name + (s.crew[p.lead].status === 'stranded' ? ' is stranded' : ' is not home');
+      else if (leadBlock(s, p.lead)) why = 'One Lead: not this run\u2019s lead';
       else if (!destUnlocked(s, p.dest)) why = DESTS[p.dest].name + ' is locked';
       else if ((p.len || 0) > destLevel(s, p.dest)) why = 'needs more mastery';
       else {
-        cost = tripCost(s, p.dest, p.lead, p.gear, p.len);
+        var pg = p.gear; if (kitsBanned(s)) { pg = {}; for (k in p.gear) if (KIT_IDS.indexOf(k) < 0) pg[k] = p.gear[k]; }
+        cost = tripCost(s, p.dest, p.lead, pg, p.len);
         var short = Object.keys(cost).filter(function (c) { return cost[c] > 0 && !(left[c] >= cost[c]); });
         if (short.length) why = 'not enough ' + short.map(function (c) { return c === 'exotic' ? 'Strangelets' : c === 'lens' ? 'Lens glass' : c === 'scrap' ? 'Scrap' : c; }).join(' or ');
         else for (k in cost) left[k] -= cost[k];
@@ -1066,6 +1073,8 @@
   function launchAll(s) {
     if (!s.bayBuilt) return no('No launch bay.');
     if (!hasPlan(s)) return no('Launch a trip from Trips once first.');
+    if (noRepeat(s)) return no('No Kits: no Repeat this run.');
+    if (noRepeat(s)) return no('No Kits: no Repeat this run.');
     var rows = railRows(s), sent = [], skipped = [];
     if (!rows.length) return no('Every launch rail is busy.');
     rows.forEach(function (w) {
@@ -1109,6 +1118,7 @@
   function autoTick(s, live) {
     var a = s.auto;
     if (!a.on || !live) return;                                  // never launches while the game is closed
+    if (noRepeat(s)) { a.on = false; a.why = 'No Kits: no Repeat this run.'; return; }
     for (var i = 0; i < bayCap(s); i++) {                        // in rail order, so rail 1 gets first call on resources
       var p = a.plans[i];
       if (!p) continue;
@@ -1121,6 +1131,7 @@
   function hasPlan(s) { return s.auto.plans.some(Boolean); }
   function setAuto(s, on) {
     if (on && !hasPlan(s)) return no('Launch a trip once first.');
+    if (on && noRepeat(s)) return no('No Kits: no Repeat this run.');
     s.auto.on = !!on; s.auto.why = '';
     for (var i = 0; on && i < bayCap(s); i++) {      // refuse at once only if the first rail ready to act would have to stop
       if (!s.auto.plans[i]) continue;
@@ -1136,12 +1147,12 @@
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
     var len = e.len || 0, K = e.K > 0 ? e.K : 1;
-    c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? LONG.tireRations : LONG.tire)[len] * orbitTime(e.orb || 0), 0, 100);
+    c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? LONG.tireRations : LONG.tire)[len] * orbitTime(e.orb || 0) * sigTire(s), 0, 100);
     var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts, alert: !!e.alert, raw: !!e.raw };
     var forced = riskUnknown(s, e.dest);
     var risk = tripRisk(s, e.dest, e.lead, gear, len, e.xr || 0);
     var fail = forced || rng() < risk;
-    var loot = CREW[e.lead].loot * (e.alert ? 1 - CON.alertLoot : 1);
+    var loot = CREW[e.lead].loot * (e.alert ? 1 - CON.alertLoot : 1) * sigHaul(s, 'loot');
     var mult = fail ? 0.35 : 1;
     var k = e.pay || payScale(s, e.dest);
     var sup = Math.round(rint(rng, d.lootSupplies[0], d.lootSupplies[1]) * k.supplies * loot * mult * K);
@@ -1157,11 +1168,12 @@
       if (d.lootExotic[2] >= 1) exo = exo ? Math.max(1, Math.round(exo * K * resShare(len))) : 0;
       else exo = Math.floor(K * resShare(len) * d.lootExotic[2] * d.lootExotic[1] * loot * (fail ? 0.35 : 1) + (mix(e.id) % 100) / 100);
     }
+    if (exo) exo = Math.round(exo * sigHaul(s, 'exotic'));
     var mm = matMult(s, gear);
     if (exo && mm > 1) exo = Math.round(exo * mm);
     var scr = d.lootScrap ? Math.round(rint(rng, d.lootScrap[0], d.lootScrap[1]) * loot * mult * mm * K) : 0;
     var lns = d.lootLens ? Math.round(rint(rng, d.lootLens[0], d.lootLens[1]) * loot * mult * mm * K) : 0;
-    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult * K * resShare(len) * (e.dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1)) : 0;
+    var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult * K * resShare(len) * (e.dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1) * sigHaul(s, 'loot')) : 0;
     var bm = beatMult(e);
     if (bm !== 1) { sup = Math.round(sup * bm); exo = exo ? Math.max(1, Math.round(exo * bm)) : 0; scr = Math.round(scr * bm); lns = Math.round(lns * bm); res = Math.round(res * bm); }
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
@@ -1215,20 +1227,21 @@
   // v0.3.1+: what a trip pays, as ranges, mirroring resolveExpedition (so the plan card can show how rewards scale).
   // mods lists the multipliers that apply right now, for display.
   function tripLoot(s, dest, lead, gear, len) {
-    var d = DESTS[dest], own = lead && CREW[lead] ? CREW[lead].loot : 1, loot = own * (alertFor(s, gear) ? 1 - CON.alertLoot : 1), mods = [], pe = perk(s, 'lootExotic');
+    var d = DESTS[dest], own = lead && CREW[lead] ? CREW[lead].loot : 1, loot = own * (alertFor(s, gear) ? 1 - CON.alertLoot : 1) * sigHaul(s, 'loot'), mods = [], pe = perk(s, 'lootExotic');
     var skirtMap = dest === 'skirt' && has(s, 'skirtmap'), mm = matMult(s, gear), k = payScale(s, dest), K = payK(s, dest, len);
-    var pm = dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1;
+    var pm = dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1, rs = pm * sigHaul(s, 'loot');
     function matOf(r) { return r ? [Math.round(r[0] * loot * mm * K), Math.round(r[1] * loot * mm * K)] : null; }
     function exoOf(x) {
       var v = Math.round(x * loot);
       if (v && skirtMap) v = Math.round(v * 1.5);
       if (v && pe) v = Math.max(v, Math.round(v * (1 + pe)));
+      if (v) v = Math.round(v * sigHaul(s, 'exotic'));
       if (v && mm > 1) v = Math.round(v * mm);
       return v;
     }
     var out = {
       sup: [Math.round(d.lootSupplies[0] * k.supplies * loot * K), Math.round(d.lootSupplies[1] * k.supplies * loot * K)],
-      exo: null, res: d.lootResearch[1] > 0 ? [Math.round(d.lootResearch[0] * k.research * pm * K * resShare(len)), Math.round(d.lootResearch[1] * k.research * pm * K * resShare(len))] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
+      exo: null, res: d.lootResearch[1] > 0 ? [Math.round(d.lootResearch[0] * k.research * rs * K * resShare(len)), Math.round(d.lootResearch[1] * k.research * rs * K * resShare(len))] : null, fail: 0.35, mods: mods, scrap: matOf(d.lootScrap), lens: matOf(d.lootLens)
     };
     if (d.lootExotic[1] > 0) {
       var ch = d.lootExotic[2], lo = exoOf(d.lootExotic[0]), hi = exoOf(d.lootExotic[1]);
@@ -1236,10 +1249,12 @@
       out.exo = { min: ch >= 1 ? lo : 0, max: hi, chance: Math.min(1, ch) };
       if (K !== 1) {
         if (ch >= 1) out.exo = { min: Math.max(1, Math.round(lo * K * resShare(len))), max: Math.max(1, Math.round(hi * K * resShare(len))), chance: 1 };
-        else { var av = K * resShare(len) * ch * d.lootExotic[1] * loot; out.exo = { min: Math.floor(av), max: Math.ceil(av), chance: Math.floor(av) ? 1 : av }; }
+        else { var av = K * resShare(len) * ch * d.lootExotic[1] * loot * sigHaul(s, 'exotic'); out.exo = { min: Math.floor(av), max: Math.ceil(av), chance: Math.floor(av) ? 1 : av }; }
       }
     }
     if (lead && own !== 1) mods.push(CREW[lead].name + ' \u00d7' + own + ' loot');
+    if (twist(s) && (sigMul(s, 'loot') > 1 || sigMul(s, 'exotic') > 1)) mods.push(twist(s).name);
+    if (chalAt(s, 'onelead')) mods.push('One Lead');
     if (alertFor(s, gear)) mods.push('Red alert -' + Math.round(CON.alertLoot * 100) + '% loot');
     if (skirtMap) mods.push('Skirt Charts \u00d71.5 Strangelets');
     if (pm > 1) mods.push('Skirt research +' + pctText(pm - 1));
@@ -1790,7 +1805,81 @@
     perk: { name: 'Remembered Answer', text: 'Keep one solved Open Problem\u2019s bonus when you fall in.', base: 8, step: 0, max: 1 }
   };
   var ECHO_IDS = ['out', 'mods', 'fast', 'rail', 'part', 'perk'];
-  function newMeta() { return { runs: 0, bank: 0, earned: 0, shop: {}, keep: null, pick: null, carry: null, logs: [] }; }
+  function newMeta() { return { runs: 0, bank: 0, earned: 0, shop: {}, keep: null, pick: null, carry: null, logs: [],
+    signal: null, chal: null, ladder: {}, pickRun: 0, rerolls: 0, late: false, free: {}, lead: null }; }
+  // ---------- v0.4.1: a signal per run. One twist (good with a catch), plus an optional challenge for more Echoes. ----------
+  // mults are applied where the number is read (rates, tripRisk, loot, fatigue, Workshop price).
+  var TWIST = {
+    close:   { name: 'Close Orbit',    good: 'Start 3 orbit steps in.',                  bad: '+50% hull stress.',                     fx: { stress: 1.5 }, orbit: 3 },
+    head:    { name: 'Head Start',     good: '5 free levels in every Workshop line.',     bad: 'Workshop levels cost 15% more.',        fx: { wscost: 1.15 }, ws: 5 },
+    reactor: { name: 'Hot Reactor',    good: '+50% energy.',                             bad: '-15% research.',                        fx: { energy: 1.5, research: 0.85 } },
+    archive: { name: 'Quiet Archive',  good: '+35% research.',                           bad: '-25% supplies.',                        fx: { research: 1.35, supplies: 0.75 } },
+    lockers: { name: 'Heavy Lockers',  good: 'Trips bring back 30% more.',               bad: 'Leads tire 50% faster on trips.',       fx: { loot: 1.3, tire: 1.5 } },
+    tide:    { name: 'Strange Tide',   good: '+60% Strangelets from trips.',             bad: '+10% trip risk.',                       fx: { exotic: 1.6, risk: 0.1 } }
+  };
+  var TWIST_IDS = ['close', 'head', 'reactor', 'archive', 'lockers', 'tide'];
+  var CHAL = {       // each level keeps the rules of the one below it
+    nokits: { name: 'No Kits',     rules: ['No rations, probes or charts.', 'No kits, and no Repeat last trip.', 'No kits, no Repeat, +10% trip risk.'] },
+    tides:  { name: 'Heavy Tides', rules: ['Double hull stress.', 'Triple hull stress.', 'Four times hull stress.'] },
+    onelead:{ name: 'One Lead',    rules: ['Only the first lead you send goes on trips, but tires much slower and hauls 60% more. Anyone can rescue.', 'One lead: tires a bit slower and hauls 40% more.', 'One lead: tires almost as usual and hauls 20% more.'] }
+  };
+  var CHAL_IDS = ['nokits', 'tides', 'onelead'], CHAL_PAY = 0.5, CHAL_MAX = 3;
+  function freeLevels(s) { var f = s.meta.free || {}; return (f.scoop || 0) + (f.lens || 0) + (f.core || 0); }
+  function twist(s) { return s.meta && TWIST[s.meta.signal] || null; }
+  function chalAt(s, id) { var c = s.meta && s.meta.chal; return c && c.id === id ? c.level : 0; }
+  function sigMul(s, k) { var t = twist(s); return t && t.fx[k] !== undefined ? t.fx[k] : 1; }
+  function sigRisk(s) { var t = twist(s); return (t && t.fx.risk || 0) + (chalAt(s, 'nokits') >= 3 ? 0.1 : 0); }
+  function sigStress(s) { var n = chalAt(s, 'tides'); return sigMul(s, 'stress') * (n ? 1 + n : 1); }
+  function sigTire(s) { var n = chalAt(s, 'onelead'); return sigMul(s, 'tire') * (n === 1 ? 0.5 : n === 2 ? 0.65 : n === 3 ? 0.8 : 1); }
+  function sigHaul(s, k) { var n = chalAt(s, 'onelead'); return sigMul(s, k) * (n === 1 ? 1.6 : n === 2 ? 1.4 : n === 3 ? 1.2 : 1); }
+  function leadBlock(s, lead) {      // '' = this lead may go out
+    return chalAt(s, 'onelead') && s.meta.lead && s.meta.lead !== lead ? 'One Lead: only ' + CREW[s.meta.lead].name + ' goes out this run.' : '';
+  }
+  function noRepeat(s) { return chalAt(s, 'nokits') >= 2; }
+  function kitsBanned(s) { return chalAt(s, 'nokits') > 0; }
+  function signalPending(s) { return s.meta.runs > 0 && s.meta.pickRun !== s.meta.runs; }
+  function hashRng(seed) { var x = seed >>> 0; return function () { x = (x + 0x6D2B79F5) >>> 0; var t = Math.imul(x ^ x >>> 15, 1 | x); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function twistSet(s, r) {      // seeded by the run, so reloading (or the other device) shows the same cards
+    var rng = hashRng((s.meta.runs * 7919 + (r >> 1) * 104729 + (Number(s.created) || 0) % 100000) >>> 0), pool = TWIST_IDS.slice(), i, j, t;
+    for (i = pool.length - 1; i > 0; i--) { j = Math.floor(rng() * (i + 1)); t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+    return r % 2 ? pool.slice(3, 6) : pool.slice(0, 3);
+  }
+  function rerollCost(s) { return s.meta.rerolls; }      // first one free, then 1, 2, 3...
+  function signalOffer(s) {
+    var r = s.meta.rerolls, id = CHAL_IDS[(s.meta.runs - 1 + r) % CHAL_IDS.length], won = s.meta.ladder[id] || 0, late = !!s.meta.late;
+    var list = twistSet(s, r);
+    if (r && r % 2 === 0 && list.slice().sort().join() === twistSet(s, r - 1).sort().join()) list = TWIST_IDS.filter(function (k) { return list.indexOf(k) < 0; });
+    return { twists: list, late: late, cost: rerollCost(s), challenge: late ? null : { id: id, level: Math.min(CHAL_MAX, won + 1), won: won } };
+  }
+  function rerollSignal(s) {
+    if (!signalPending(s)) return no('Nothing to reroll.');
+    var c = rerollCost(s);
+    if (s.meta.bank < c) return no('Not enough Echoes.');
+    s.meta.bank -= c; s.meta.rerolls++;
+    return ok();
+  }
+  function pickSignal(s, id, takeChal) {      // id null = a plain run
+    if (!signalPending(s)) return no('No signal waiting.');
+    var o = signalOffer(s);
+    if (id && o.twists.indexOf(id) < 0) return no('That signal is gone.');
+    s.meta.signal = id || null; s.meta.pickRun = s.meta.runs; s.meta.lead = null; s.meta.free = {};
+    s.meta.chal = takeChal && o.challenge ? { id: o.challenge.id, level: o.challenge.level } : null;
+    var t = twist(s);
+    if (t && t.orbit) s.orbit = Math.max(s.orbit, t.orbit);
+    if (t && t.ws) ['scoop', 'lens', 'core'].forEach(function (k) { var add = Math.max(0, t.ws - (s.ws.lv[k] || 0)); s.ws.lv[k] += add; s.meta.free[k] = add; });
+    s.meta.late = false;
+    if (noRepeat(s) && s.auto.on) { s.auto.on = false; s.auto.why = 'No Kits: no Repeat this run.'; }
+    var said = (t ? t.name : 'Plain run') + (s.meta.chal ? ' + ' + CHAL[s.meta.chal.id].name + ' ' + s.meta.chal.level : '');
+    slog(s, 'ring', 'Signal tuned: ' + said + '.');
+    return ok('Tuned: ' + said + '.');
+  }
+  function dropChallenge(s) {
+    var c = s.meta.chal;
+    if (!c) return no('No challenge running.');
+    s.meta.chal = null; s.meta.lead = null;
+    slog(s, 'ring', CHAL[c.id].name + ' challenge dropped.');
+    return ok(CHAL[c.id].name + ' dropped. No bonus Echoes this run.');
+  }
   function echoCost(s, id) { var e = ECHO[id], n = s.meta.shop[id] || 0; return n >= e.max ? null : e.base + e.step * n; }
   function applyShop(s) {        // the parts of the shop that are things you have (the rest are read where they apply)
     var sh = s.meta.shop;
@@ -1814,11 +1903,12 @@
   }
   function echoGain(s) {
     var g = { rings: s.obs.rings * FALL.perRing, problems: (opSolvedCount(s) + s.op.frontier) * FALL.perProblem,
-              workshop: Math.floor((s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core) / FALL.wsPer),
+              workshop: Math.max(0, Math.floor((s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core - freeLevels(s)) / FALL.wsPer)),
               materials: Math.min(FALL.matMax, Math.floor((s.res.scrap + s.res.lens) / FALL.matPer)) };
     var base = g.rings + g.problems + g.workshop + g.materials;
     g.edge = s.xp.done.stable ? Math.round(base * FALL.edge) : 0;
-    g.total = base + g.edge;
+    g.chal = s.meta.chal ? Math.round((base + g.edge) * CHAL_PAY * s.meta.chal.level) : 0;
+    g.total = base + g.edge + g.chal;
     return g;
   }
   function keptPart(s) {         // the chosen part, or the strongest one
@@ -1848,7 +1938,9 @@
     var part = m.shop.part ? keptPart(s) : -1, carry = m.shop.perk ? carryPick(s) : null;
     if (part >= 0) n.ws.parts = [s.ws.parts[part]];
     n.meta = { runs: m.runs + 1, bank: m.bank + gainE, earned: m.earned + gainE, shop: m.shop, keep: null, pick: null, carry: carry,
-      logs: m.logs.concat(s.log.length ? [{ run: m.runs + 1, log: s.log }] : []).slice(-FALL.logs) };
+      logs: m.logs.concat(s.log.length ? [{ run: m.runs + 1, log: s.log }] : []).slice(-FALL.logs),
+      signal: null, chal: null, ladder: m.ladder || {}, pickRun: 0, rerolls: 0, late: false, free: {}, lead: null };
+    if (m.chal) n.meta.ladder[m.chal.id] = Math.max(n.meta.ladder[m.chal.id] || 0, m.chal.level);
     applyShop(n);
     ['welcome', 'collector', 'lab', 'farm', 'faculty', 'orbit', 'signal'].forEach(function (id) { n.tut.seen[id] = true; });      // you know the start
     i = n.meta.runs;
@@ -1866,6 +1958,10 @@
     out.logs = (Array.isArray(m.logs) ? m.logs : []).filter(function (x) { return x && Array.isArray(x.log); }).slice(-FALL.logs).map(function (x) {
       return { run: num(x.run), log: x.log.filter(function (d) { return d && typeof d.text === 'string' && isFinite(d.t); }).slice(-250) };
     });
+    out.signal = TWIST[m.signal] ? m.signal : null;
+    out.chal = m.chal && CHAL[m.chal.id] && m.chal.level >= 1 && m.chal.level <= CHAL_MAX && m.chal.level % 1 === 0 ? { id: m.chal.id, level: m.chal.level } : null;
+    CHAL_IDS.forEach(function (id) { var v = Math.min(CHAL_MAX, num(m.ladder && m.ladder[id])); if (v) out.ladder[id] = v; });
+    out.pickRun = num(m.pickRun); out.rerolls = num(m.rerolls); ['scoop', 'lens', 'core'].forEach(function (k) { var v = num(m.free && m.free[k]); if (v) out.free[k] = v; }); out.late = m.late === true; out.lead = CREW[m.lead] ? m.lead : null;
     s.meta = out;
   }
 
@@ -1873,10 +1969,11 @@
   function wsOpen(s) { return s.trips.debris >= 1 || s.trips.ring >= 1 || s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core > 0; }
   function wsLineOpen(s, line) { return line === 'scoop' ? wsOpen(s) : line === 'lens' ? s.trips.debris >= 1 || s.ws.lv.lens > 0 : s.trips.ring >= 1 || s.ws.lv.core > 0; }
   function wsCost(s, line) {
-    var w = WS[line], L = s.ws.lv[line] || 0, a = Math.min(L, WS_SOFT), b = Math.max(0, L - WS_SOFT), c = {};
+    var w = WS[line], L = Math.max(0, (s.ws.lv[line] || 0) - (s.meta && s.meta.free && s.meta.free[line] || 0)), a = Math.min(L, WS_SOFT), b = Math.max(0, L - WS_SOFT), c = {};
     c[w.mat] = big(Math.ceil(w.m0 * Math.pow(w.mg, a) * Math.pow(1.12, b)));
     c.supplies = minutesOf(s, 'supplies', w.mins, big(Math.ceil(w.s0 * Math.pow(w.sg, a) * Math.pow(1.2, b))));
     if (s.xp.done.lattice) c.supplies = Math.ceil(c.supplies * 0.85);
+    if (sigMul(s, 'wscost') > 1) { c[w.mat] = big(Math.ceil(c[w.mat] * sigMul(s, 'wscost'))); c.supplies = big(Math.ceil(c.supplies * sigMul(s, 'wscost'))); }
     return c;
   }
   function rollOffer(rng) {       // 3 different parts, at least one with no catch
@@ -2308,6 +2405,10 @@
     migrateCon(s);
     migrateStations(s);
     migrateMeta(s);
+    if (!(o.v >= 7) && signalPending(s)) {      // already fallen before v0.4.1: this run gets one late twist pick (no challenge)
+      s.meta.late = true;
+      diary(s, 'a second signal is coming through, late, for this run. it is waiting on the deep tab.', true);
+    }
     var om = o.mast && typeof o.mast === 'object' ? o.mast : null, mast = {};
     DEST_IDS.forEach(function (id) {      // v0.3.12.1: an older save is credited its past trips, up to the first level
       var v = Math.floor(Number(om ? om[id] : Math.min(LONG.need[1], (s.trips && s.trips[id]) || 0)));
@@ -2356,6 +2457,7 @@
   }
 
   var API = {
+    TWIST: TWIST, TWIST_IDS: TWIST_IDS, CHAL: CHAL, CHAL_IDS: CHAL_IDS, CHAL_PAY: CHAL_PAY, signalPending: signalPending, signalOffer: signalOffer, rerollSignal: rerollSignal, pickSignal: pickSignal, dropChallenge: dropChallenge, leadBlock: leadBlock, kitsBanned: kitsBanned, noRepeat: noRepeat,
     FALL: FALL, ECHO: ECHO, ECHO_IDS: ECHO_IDS, echoCost: echoCost, buyEcho: buyEcho, fallShows: fallShows, fallWhy: fallWhy, echoGain: echoGain, fallIn: fallIn, keptPart: keptPart, carryOptions: carryOptions, carryPick: carryPick, pickKeep: pickKeep, pickCarry: pickCarry, ringPower: ringPower,
     PW: PW, POST: POST, STATIONS: STATIONS, STATION_IDS: STATION_IDS, ALERT: ALERT, pwMult: pwMult, posted: posted, stationMult: stationMult, movePower: movePower, evenPower: evenPower, postLead: postLead, touch: touch, alertPay: alertPay, answerAlert: answerAlert,
     BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatQueue: beatQueue, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,

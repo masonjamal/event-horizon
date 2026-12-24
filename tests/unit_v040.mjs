@@ -99,5 +99,5 @@ ck('within the same run, more progress still wins', res.kind === 'adopted' && p.
 p = await pair(); p.ph.S.total.energy = 5e15; await p.ph.sy.sync('manual');
 const racing = p.pc.sy.sync('auto'); p.pc.S = E.fallIn(p.pc.S).state; await racing;
 ck('falling while a sync is in flight does not get undone', p.pc.S.meta.runs === 1);
-const old = JSON.parse(E.serialize(p.pc.S)).v; ck('new saves carry schema 6, so a not-yet-updated app refuses them', old === 6);
+const old = JSON.parse(E.serialize(p.pc.S)).v; ck('new saves carry the current schema, so a not-yet-updated app refuses them', old === E.VERSION && old >= 6);
 console.log(fails ? '\nFAILS ' + fails : '\nall v0.4.0 unit tests pass'); process.exit(fails ? 1 : 0);
