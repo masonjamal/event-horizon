@@ -49,6 +49,8 @@
       text: 'On the Station tab. They take real time, run while the app is closed, and each unlocks a bigger upgrade.' },
     { id: 'repeat', title: 'Skip the clicking', when: function (s) { return !!s.flags.firstLaunch && s.trips.debris + s.trips.ring + s.trips.skirt >= 3; }, done: function (s) { return s.auto.on; },
       text: 'Repeat last trip (on Trips) sends the same crew again for you.' },
+    { id: 'bridge', title: 'The Bridge', when: function () { return typeof document !== 'undefined' && document.body.classList.contains('bridge'); },
+      text: 'Command, you have the Bridge: Engineering, the window and Comms each get their own space. Change it under More.' },
     { id: 'deep', title: 'The Deep', when: function (s) { return !!s.flags.deep; }, done: function (s) { return s.obs.rings > 0; },
       text: 'The long game. Rings give permanent bonuses. Open Problems give perks, and some choices close others. Next up points at the closest buy.' }
   ];

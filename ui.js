@@ -21,9 +21,20 @@
   var BGKEY = 'eh_scene_bg_v1';      // v0.3.7.1: Background scene (Full / Slow / Pause), this device only, never in the save
   function bgPref() { var m = 'full'; try { m = localStorage.getItem(BGKEY) || 'full'; } catch (e) {} return m === 'slow' || m === 'pause' ? m : 'full'; }
   function uiPref() { var u = 1; try { u = +localStorage.getItem(UIKEY) || 1; } catch (e) {} return Math.max(0.7, Math.min(1.4, u)); }
-  function uiBase() { var w = window.innerWidth; return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
-  function uiEff() { return Math.min(uiPref(), window.innerWidth / (1040 * uiBase())); }
-  function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
+  // v0.3.13 The Bridge: a window stretched across three side-by-side monitors gets one column per monitor. Per device, on by default.
+  // Three 16:9 screens are about 5.3 wide per 1 tall; two (3.6) and 32:9 superwides stay on the normal layout.
+  // The Bridge: the window stretched over 2 or 3 side-by-side screens. Stored per device: nothing = auto, '0' off, '2', '3'.
+  var BRKEY = 'eh_bridge_v1', SIDEKEY = 'eh_bridge_side_v1', brLast = 0;
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+  function bridgePref() { var v = store(BRKEY); return v === '0' || v === '2' || v === '3' ? v : 'auto'; }
+  function holeLeft() { return store(SIDEKEY) === 'l'; }
+  function bridgeAuto() { var w = window.innerWidth, a = w / (window.innerHeight || 1); return w >= 3600 && a >= 4.3 ? 3 : w >= 2500 && a >= 2.7 ? 2 : 0; }
+  function bridgeN() { var v = bridgePref(), w = window.innerWidth; return v === '0' ? 0 : v === '2' ? (w >= 2000 ? 2 : 0) : v === '3' ? (w >= 3000 ? 3 : 0) : bridgeAuto(); }
+  function isBridge() { return bridgeN() > 0; }
+  function screenW() { return window.innerWidth / (bridgeN() || 1); }      // one monitor's width
+  function uiBase() { var w = screenW(); return w >= 2200 ? 0.78 : w >= 1700 ? 0.9 : 1; }
+  function uiEff() { return Math.min(uiPref(), screenW() / ((isBridge() ? 700 : 1040) * uiBase())); }
+  function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); document.documentElement.style.setProperty('--bz', uiBase()); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
   var sel = { oc: 'energy', orbit: null, len: 0, dest: 'debris', lead: null, tether: false, shield: false, rations: false, probes: false, charts: false, raw: false, resc: {} };
   var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
@@ -448,7 +459,7 @@
     }).join('');
   }
 
-  function pStation() {
+  function pStation(part) {      // part (Bridge only): 'top' = scoop + Console, 'rest' = modules and below
     var h = '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>';
     if (E.wsOpen(S)) {
       if (!isWide()) {
@@ -457,8 +468,10 @@
         }).join('') + '</div>' + (stView === 'mods' ? h : '');
         if (stView === 'ws') return h + pWorkshop();
         if (stView === 'con') return h + pConsole();
-      } else h += pConsole();
+      } else if (part !== 'rest') h += pConsole();
     }
+    if (part === 'top') return h;
+    if (part === 'rest') h = '';
     h += pChatter();
     h += '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
@@ -1268,6 +1281,7 @@
       '<div class="small" style="margin-top:12px"><b>Frame rate</b> <span class="muted">this device only</span></div><div class="row">' +
       FPS.map(function (q) { return '<button class="pick mini' + (fpsPref() === q[0] ? ' on' : '') + '" data-act="setfps" data-id="' + q[0] + '" aria-pressed="' + (fpsPref() === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' +
       '<div class="muted small">Applies while you play; it still slows down when idle. Your screen sets the ceiling. Higher uses more battery.</div>' +
+      bridgeCard() +
       (isWide() ? '<div class="small" style="margin-top:12px"><b>Screen size</b> <span class="muted">this device only</span> <b id="uival" style="float:right">' + Math.round(uiPref() * 100) + '%</b></div>' +
         '<input type="range" id="uiscale" min="70" max="140" step="5" value="' + Math.round(uiPref() * 100) + '" aria-label="Screen size"><div class="row"><span class="muted small">smaller &larr; 100% = auto &rarr; bigger</span><button class="pick mini" data-act="uireset">Reset</button></div>' : '') +
       '<div class="small" style="margin-top:12px"><b>Repeat trip reserve</b> <span class="muted">never spends below ' + mk(costStr(E.autoReserve(S))) + '</span></div><div class="chips">' +
@@ -1320,7 +1334,7 @@
     return [tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
-      E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
+      bridgeN(), bridgePref(), holeLeft(), screenW() >= 1500, E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
@@ -1336,6 +1350,35 @@
     var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>The hole\'s diary</h2>' + pDiary();
     var R = tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
+  }
+  // Setting card, shown once there is a second screen or the window is wide enough to use.
+  function bridgeCard() {
+    if (!isWide() || !(window.screen.isExtended || bridgeAuto() || bridgePref() !== 'auto')) return '';
+    function pick(act, id, label, on) { return '<button class="pick mini' + (on ? ' on' : '') + '" data-act="' + act + '" data-id="' + id + '" aria-pressed="' + on + '">' + label + '</button>'; }
+    var v = bridgePref(), n = bridgeN();
+    return '<div class="small" style="margin-top:12px"><b>The Bridge</b> <span class="muted">the game stretched across your screens. This device only.</span></div><div class="chips">' +
+      [['auto', 'Auto'], ['2', '2 screens'], ['3', '3 screens'], ['0', 'Off']].map(function (q) { return pick('setbridge', q[0], q[1], v === q[0]); }).join('') + '</div>' +
+      (n === 2 ? '<div class="small" style="margin-top:8px">The hole is on the</div><div class="chips">' + pick('setbside', 'l', 'Left screen', holeLeft()) + pick('setbside', 'r', 'Right screen', !holeLeft()) + '</div>' : '') +
+      (n ? '' : '<div class="muted small" style="margin-top:6px">To stretch: F11 only fills one screen. Run the Stretch Bridge file on your PC (2 or 3 screens), or un-maximize the window and drag its edges across them.</div>');
+  }
+  // Bridge columns: Engineering and Comms, each split into side-by-side columns that scroll on their own.
+  // Both get a third column when a screen is wide enough, so there is less to scroll.
+  function bridgeCols() {
+    var mon = screenW() / (uiBase() * uiEff()), three = mon >= (bridgeN() === 3 ? 2100 : 2800);
+    var top = pStation('top'), rest = pStation('rest'), orbit = '<h2>Orbit</h2>' + pOrbit(), more = (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '');
+    var diary = '<h2>The hole\'s diary</h2>' + pDiary();
+    var comms = tab === 'stats' || tab === 'help' || !three ? [wideCols()[2], diary] : [(S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips(), pMore(), diary];
+    return { eng: three ? [top, rest, orbit + more] : [top + orbit, rest + more], scope: pTelemetry(),
+      comms: comms };
+  }
+  // The columns stay in the page between redraws, so their scroll position does too.
+  function setCols(col, title, parts) {
+    var hv = col.getElementsByClassName('half');
+    if (hv.length !== parts.length) {
+      col.innerHTML = '<h2 class="sta">' + title + '</h2>' + parts.map(function () { return '<div class="half"></div>'; }).join('');
+      col.style.setProperty('--n', parts.length); hv = col.getElementsByClassName('half');
+    }
+    for (var i = 0; i < parts.length; i++) hv[i].innerHTML = parts[i];
   }
   function keepFields() {            // typed text in the sync / import boxes survives a re-render
     var kept = {}, f = document.querySelectorAll('input[id], textarea[id]'), i;
@@ -1355,8 +1398,18 @@
     renderNav();
     var wide = isWide();
     document.body.classList.toggle('wide', wide);
+    var bn = wide ? bridgeN() : 0, br = bn > 0, turned = bn !== brLast;
+    brLast = bn;
+    document.body.classList.toggle('bridge', br);
+    document.body.classList.toggle('bridge2', bn === 2);
+    document.body.classList.toggle('holeleft', bn === 2 && holeLeft());
+    if (turned) applyUi();
     var p = $('panel');
-    if (wide) {
+    if (br) {
+      p.innerHTML = '';
+      var bc = bridgeCols();
+      setCols($('colL'), 'Engineering', bc.eng); $('colM').innerHTML = bc.scope; setCols($('colR'), 'Comms', bc.comms);
+    } else if (wide) {
       p.innerHTML = '';
       var c = wideCols();
       $('colL').innerHTML = c[0]; $('colM').innerHTML = c[1]; $('colR').innerHTML = c[2];
@@ -1370,6 +1423,7 @@
     $('modal-root').innerHTML = modalHtml();
     drawnN = -1;
     restoreFields(kept);
+    if (turned && scene) scene.resize();
     renderTip();
     if (fk) { var fe = document.querySelector('[data-f="' + fk + '"]'); if (fe) fe.focus({ preventScroll: true }); }
     refresh();
@@ -1441,10 +1495,12 @@
       case 'setfmt': S.set.fmt = id; break;
       case 'settheme': try { localStorage.setItem(THKEY, id); } catch (e) {} applyTheme(); break;
       case 'setfps': try { localStorage.setItem(FPSKEY, id); } catch (e) {} if (scene) scene.setFps(fpsPref()); break;
+      case 'setbridge': store(BRKEY, id); applyUi(); break;
+      case 'setbside': store(SIDEKEY, id); break;
       case 'uireset': try { localStorage.removeItem(UIKEY); } catch (e) {} if ($('uiscale')) $('uiscale').value = 100; applyUi(); break;
       case 'allrings': showAllRings = !showAllRings; break;
       case 'stats': tab = 'stats'; window.scrollTo(0, 0); break;
-      case 'help': tab = 'help'; window.scrollTo(0, 0); if (isWide()) $('colR').scrollTop = 0; break;
+      case 'help': tab = 'help'; window.scrollTo(0, 0); if (isWide()) ($('colR').querySelector('.half') || $('colR')).scrollTop = 0; break;
       case 'tutok': S.tut.seen[id] = true; break;
       case 'tutoff': S.set.tut = false; r = { msg: 'Tips off. Turn them back on in More.' }; break;
       case 'sethum': window.EHHum.set(!window.EHHum.pref()); break;
@@ -1672,6 +1728,8 @@
     $('ver').textContent = 'v' + E.GAME_VERSION; applyUi();
     renderRes();
     scene = window.EHScene.create($('scene'), { state: function () { return S; }, E: E,
+      // Bridge: the scene is drawn on a smaller logical canvas and scaled up, so the hole fills the middle monitor
+      scale: function (h) { return document.body.classList.contains('bridge') ? Math.max(1, Math.min(4, h / 260)) : 1; },
       onView: function (v) { if (scene && scene.onView) scene.onView(v); },
       onCat: function () { var r = E.petCats(S); toast(r.msg); save(true); if (tab === 'station' || isWide()) render(); } });
     syncLite(); applyTheme(); scene.setBg(bgPref()); scene.setFps(fpsPref()); zoomBar();
@@ -1691,7 +1749,10 @@
     render();
     save(true);
     if (sy && sy.cfg()) sy.sync('open').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
-    if (mq) { var onMq = function () { stopHold(); lastSig = ''; render(); }; if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq); }
+    if (mq) { var onMq = function () { stopHold(); lastSig = ''; applyUi(); render(); };
+      if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+      // moving the window between one, two and three screens, or past the width where a third Engineering column fits
+      var brT = 0; window.addEventListener('resize', function () { clearTimeout(brT); brT = setTimeout(function () { if (isWide() && (bridgeN() || brLast)) onMq(); }, 200); }); }
     var intro = document.getElementById('intro'); if (intro) setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 2600);
     setInterval(tick, 250);
     scene.start();

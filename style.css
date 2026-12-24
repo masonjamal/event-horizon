@@ -197,6 +197,33 @@ body.nointro #intro { display: none; }
 #glow.plain { display: none; }
 @media (prefers-reduced-motion: reduce) { #glow { display: none; } #flash.go { animation: none; opacity: .85; transform: translateX(-50%); background: none; border: 0; color: var(--muted); } }
 
+/* v0.3.13 The Bridge: one column per monitor. One grid track (or pair) per screen; --bezel keeps content off the screen edges.
+   The body.bridge class is set by ui.js. Row under the window (#colM) is for instruments. */
+#cmd { display: none; }
+@media (min-width: 1000px) {
+  body.bridge { --bezel: 36px; zoom: calc(var(--bz, .78) * var(--ui)); }
+  body.bridge #app { height: calc(100dvh / (var(--bz, .78) * var(--ui))); padding: 8px 0 10px; column-gap: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "L top R" "L res R" "L scene R" "L ev R" "L M R"; }
+  body.bridge #top, body.bridge #res, body.bridge #stage, body.bridge #evbar, body.bridge #colM { margin-left: var(--bezel); margin-right: var(--bezel); min-width: 0; }
+  body.bridge #stage { min-height: 0; }
+  body.bridge #scene { position: absolute; inset: 0; height: 100%; }
+  body.bridge #flash { font-size: 16px; }
+  body.bridge #zbar button { font-size: 15px; min-height: 36px; padding: 0 12px; }
+  body.bridge #colM { overflow: visible; padding: 0; }
+  body.bridge #colL, body.bridge #colR { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); column-gap: 16px; overflow: hidden; padding: 0 var(--bezel); }
+  /* two screens: Engineering and Comms share one, the window has the other */
+  body.bridge2 #app { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "L R top" "L R res" "L R scene" "L R ev" "L R M"; }
+  body.bridge2.holeleft #app { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "top L R" "res L R" "scene L R" "ev L R" "M L R"; }
+  body.bridge .sta { grid-column: 1 / -1; margin: 6px 2px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); text-align: center; letter-spacing: .3em; }
+  body.bridge .half { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 24px 0; scrollbar-width: thin; scrollbar-color: #2a2540 transparent; }
+  body.bridge .half > h2:first-child { margin-top: 4px; }
+  body.bridge.hastip #colR .half:last-child { padding-bottom: calc(var(--tiph, 0px) + 28px); }
+  body.bridge #tip { right: var(--bezel); }
+  body.bridge #cmd { display: inline; margin-left: 14px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent2); }
+}
+[data-theme=light] .half { scrollbar-color: var(--line) transparent; }
+
 /* v0.3.9.1 radio card: a short flicker while a new signal tunes in */
 .radio.debris .tag { color: #7ff0ff; } .radio.ring .tag { color: #d6ecff; } .radio.skirt .tag { color: #ff5d6c; }
 .radio.tuning { animation: ehtune 1.6s steps(12, end) 1; }

@@ -102,3 +102,4 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 - **v0.4.0** prestige with Nix and Echoes (TON 618 ending), see the prestige notes above.
 - **v0.5.0** automation and Coach "one more play".
 - **Later** a short active "Dive" expedition, more destinations, events and experiments.
+- **0.3.13 "The Bridge" part 1** a layout for the window stretched over 3 screens (Engineering | the window | Comms) or 2 (the window on one, Engineering and Comms on the other, third screen free); More > Settings > The Bridge picks Auto / 2 / 3 / Off and which side the hole is on. `tools/Stretch Bridge.cmd` stretches the window on Windows. No save change. Backup of the previous version: branch `backup-v0.3.12.3`.

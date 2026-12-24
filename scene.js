@@ -53,7 +53,7 @@
 
   function create(cv, api) {
     var cx = cv.getContext('2d'), E = api.E;
-    var W = 0, H = 0, dpr = 1, bg = null, bgKey = '', stars = null, winBg = null;
+    var kS = 1, W = 0, H = 0, dpr = 1, bg = null, bgKey = '', stars = null, winBg = null;
     // v0.3.7.1 scene zoom. The view is a zoom (1 = the old whole-scene picture) plus a centre kept as fractions of the scene size, so it survives
     // a resize. Stored per device (localStorage, never the save). Tracking follows the station; any drag or pinch switches it off.
     var VKEY = 'eh_scene_view_v1', ZMAX = 10, vz = 1, vfx = 0, vfy = 0, track = false, preset = 'wide', bgMode = 'full', focused = true;
@@ -89,7 +89,7 @@
 
     function resize() {
       dpr = Math.min(2, root.devicePixelRatio || 1);
-      var r = cv.getBoundingClientRect(); W = r.width; H = r.height;
+      var r = cv.getBoundingClientRect(), k = api.scale ? api.scale(r.height) : 1; W = r.width / k; H = r.height / k; dpr *= k; kS = k; HR = k > 1 ? 27 : 16;      // a bigger hole on the Bridge
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cx.setTransform(dpr, 0, 0, dpr, 0, 0);
       bgKey = ''; paintStars(); paintWin();
       draw(performance.now());
@@ -114,7 +114,7 @@
       c.restore();
     }
     // ---------- Ring Observatory: painted into the static layer, so a ring costs nothing per frame ----------
-    function ringGeom(j) { var rx = 64 + (W * 0.5 - 64 - 9) * (1 - Math.exp(-j / 9)); return { rx: rx, ry: rx * 0.28 }; }
+    function ringGeom(j) { var r0 = 64 * HR / 16, rx = r0 + (W * 0.5 - r0 - 9) * (1 - Math.exp(-j / 9)); return { rx: rx, ry: rx * 0.28 }; }
     function ringKey(S) {
       var n = S.obs.rings, sum = 0, i;
       for (i = Math.max(0, n - RING_SHOWN); i < n; i++) sum += S.obs.lv[i] || 0;
@@ -180,10 +180,10 @@
       var lg = c.createLinearGradient(mx - HR * 1.5, 0, mx + HR * 1.5, 0);
       lg.addColorStop(0, T('rgba(255,238,200,0.98)')); lg.addColorStop(0.5, T('rgba(255,190,110,0.85)')); lg.addColorStop(1, T('rgba(255,120,50,0.34)'));
       c.lineCap = 'round'; c.strokeStyle = lg;
-      c.globalAlpha = 0.2; c.lineWidth = 9; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
-      c.globalAlpha = 0.95; c.lineWidth = 3.2; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
-      c.globalAlpha = 0.34; c.lineWidth = 1.3; c.beginPath(); c.arc(mx, my, HR * 1.78, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
-      c.globalAlpha = 0.42; c.lineWidth = 1.5; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 0.14, Math.PI * 0.86); c.stroke();
+      c.globalAlpha = 0.2; c.lineWidth = 9 * HR / 16; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
+      c.globalAlpha = 0.95; c.lineWidth = 3.2 * HR / 16; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 1.03, Math.PI * 1.97); c.stroke();
+      c.globalAlpha = 0.34; c.lineWidth = 1.3 * HR / 16; c.beginPath(); c.arc(mx, my, HR * 1.78, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
+      c.globalAlpha = 0.42; c.lineWidth = 1.5 * HR / 16; c.beginPath(); c.arc(mx, my, HR * 1.34, Math.PI * 0.14, Math.PI * 0.86); c.stroke();
       c.globalAlpha = 1;
       c.strokeStyle = T('rgba(255,205,130,0.9)'); c.lineWidth = 1.4; c.beginPath(); c.arc(mx, my, HR + 1, 0, TAU); c.stroke();     // photon ring
       paintDisk(c, mx, my, 0, Math.PI, HR * 0.98, 1);                            // near half of the disk, crossing in front of the hole
@@ -436,7 +436,7 @@
 
       // hot spots on the disk: bright where the disk comes toward us, dim where it recedes
       for (i = 0; i < CLUMPS.length; i++) {
-        var k = CLUMPS[i], th = k.ph + hot * k.w, sn = Math.sin(th), co = Math.cos(th), x = mx + co * k.rho, y = my + sn * k.rho * 0.28;
+        var k = CLUMPS[i], th = k.ph + hot * k.w, sn = Math.sin(th), co = Math.cos(th), x = mx + co * k.rho * HR / 16, y = my + sn * k.rho * HR / 16 * 0.28;
         if (sn < 0 && (x - mx) * (x - mx) + (y - my) * (y - my) < HR * HR * 0.96) continue;
         var b = 0.35 + 0.65 * (0.5 - 0.5 * co);
         c.fillStyle = 'rgba(255,' + (190 + 50 * b - (light ? 30 : 0) | 0) + ',' + (110 + 90 * b - (light ? 70 : 0) | 0) + ',' + ((sn < 0 ? 0.45 : 0.9) * b).toFixed(2) + ')';
@@ -699,13 +699,13 @@
     if (root.ResizeObserver) new ResizeObserver(function () { if (running) resize(); }).observe(cv); else root.addEventListener('resize', function () { if (running) resize(); });
     cv.addEventListener('click', function (ev) {                                   // tap the window to pet the cats
       if (dragged) { dragged = false; return; }
-      var r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+      var p = rel(ev), x = p.x, y = p.y;
       if (x >= win.x && x <= win.x + win.w && y >= win.y && y <= win.y + win.h && api.onCat) { petAt = performance.now(); api.onCat(); }
     });
 
     // v0.3.7.1: wheel zoom, drag pan, two-finger pinch (touch-action is pan-y at zoom 1 so the page still scrolls, none once zoomed)
     var ptrs = {}, nPtr = 0, gest = false, dragged = false, downAt = null;
-    function rel(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    function rel(ev) { var r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / kS, y: (ev.clientY - r.top) / kS }; }
     function two() { var k = Object.keys(ptrs), a = ptrs[k[0]], b = ptrs[k[1]]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     cv.addEventListener('wheel', function (ev) {
       ev.preventDefault();
