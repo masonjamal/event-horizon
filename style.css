@@ -11,7 +11,7 @@ body { font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; 
 .muted { color: var(--muted); } .small { font-size: 13px; } .right { text-align: right; }
 b { font-weight: 650; }
 
-#top { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px 6px; }
+#top { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 6px; }
 .brand b { letter-spacing: .18em; font-size: 14px; color: var(--accent); }
 .brand span { margin-left: 8px; font-size: 12px; }
 #scene { width: 100%; height: 160px; display: block; border-radius: 14px; background: #04030a; border: 1px solid var(--line); }
@@ -495,7 +495,6 @@ body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: 
   #app { max-width: none; margin: 0; padding: calc(6px + var(--safe-t)) calc(10px + env(safe-area-inset-right, 0px)) calc(12px + var(--safe-b)) calc(var(--rail) + var(--lw) + 18px); }
   #top, #stage, #res { position: fixed; left: calc(var(--rail) + 8px); width: var(--lw); box-sizing: border-box; }
   #top { top: var(--safe-t); }
-  #netdot { display: none; }
   #stage { top: calc(38px + var(--safe-t)); bottom: calc(90px + var(--safe-b)); }
   #scene { height: 100%; }
   #res { top: auto; bottom: var(--safe-b); margin: 0; z-index: 4; }
@@ -527,3 +526,30 @@ body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: 
 .sigcard .bad { color: var(--warn); }
 .sigrow { display: flex; gap: 8px; margin: 10px 0 6px; }
 .sigrow .btn { flex: 1; margin: 0; }
+
+/* v0.4.1.1 Clear Deck: header uplink dish and gear, Home rows, the ready strip, one-line experiments */
+#topbtns { display: flex; align-items: center; gap: 2px; margin: -8px -6px -8px 0; }
+#dish, #gearbtn { width: 44px; height: 44px; padding: 10px; border: 0; background: none; color: var(--muted); opacity: .6; cursor: pointer; border-radius: 12px; }
+#dish:hover, #gearbtn:hover, #dish:focus-visible, #gearbtn:focus-visible { opacity: 1; }
+#gearbtn[aria-pressed="true"] { opacity: 1; color: var(--accent); }
+#topbtns svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+#dish.amber { color: var(--warn); opacity: 1; }
+#dish.sending { opacity: 1; animation: ehpulse 1.2s ease-in-out infinite; }
+#syncline { font-size: 12px; color: var(--muted); opacity: 0; transition: opacity .6s; white-space: nowrap; max-width: 0; overflow: hidden; pointer-events: none; }
+#syncline.show { opacity: 1; max-width: none; }
+.need { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.need > span { min-width: 0; font-size: 14px; } .need > span.grow { flex: 1; }
+.need .btn { flex: none; min-width: 76px; }
+.need + .need { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
+.railbtn { min-height: 60px; touch-action: pan-y; }
+.railbtn.holding i { width: 100%; transition: width .9s linear; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
+.strip .card { min-width: 0; }
+.xline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; margin-bottom: 8px; }
+.xname { flex: 1 1 130px; min-width: 0; text-align: left; font: inherit; color: var(--text); background: none; border: 0; padding: 2px 0; min-height: 40px; cursor: pointer; }
+.xname b, .xname span { display: block; }
+.xline .btn.slim { flex: none; }
+.xmore { flex-basis: 100%; }
+.console .orow.first { margin-top: 0; border-top: 0; padding-top: 0; }
+@media (prefers-reduced-motion: reduce) { #dish.sending { animation: none; } #syncline { transition: none; } }
+body.calm #dish.sending { animation: none; }

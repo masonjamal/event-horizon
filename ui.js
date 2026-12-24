@@ -4,7 +4,7 @@
   var E = window.EH;
   var KEY = 'eh_save_v1', BAK = 'eh_save_v1_bak', BAD = 'eh_save_v1_corrupt';
 
-  var S, tab = 'station', awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
+  var S, tab = 'home', backTab = 'home', planOpen = false, logAll = false, xpOpen = '', railHold = null, upAt = 0, upAmber = false, upT = 0, awayReport = null, lastSig = '', lastSave = 0, lastBak = 0, exportText = '', resetArm = 0;
   var sy = null, syShow = false, syLastHide = 0, SYNC_DEFAULT_URL = 'https://event-horizon-sync.jamalmillsap99.workers.dev', hold = null, appliedLite = false, evOpen = false, evArm = 0, lastPend = '', scene = null, lastDiary = null, showAllRings = false, nextCache = null;
   // v0.3.6.1: Screen size slider (PC layout). Stored on this device only (not in the save, so phone and PC can differ). Capped so three columns always fit.
   var UIKEY = 'eh_ui_scale_v1', uiDrag = false;
@@ -50,6 +50,7 @@
     while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
     return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + u[i];
   }
+  function nice(t) { return String(t).replace(/\d{5,}/g, function (n) { return fmt(+n); }); }      // long raw numbers in messages and log entries
   function fmtRate(n) { return n < 10 ? n.toFixed(2) : fmt(n); }
   function fmtTime(sec) {
     sec = Math.max(0, Math.round(sec));
@@ -90,7 +91,7 @@
   function costH(c) { return mk(costStr(c)); }
   function toast(msg) {
     if (!msg) return;
-    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    var t = $('toast'); t.textContent = nice(msg); t.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200);
   }
 
@@ -310,6 +311,10 @@
       case 'radar': return S.expeds.length || S.strand.length ? S.expeds.length + ' out' + (S.strand.length ? ' \u00b7 ' + S.strand.length + ' stranded' : '') : 'No one is out.';
       case 'vital': var vc = S.crew[p[1]], ex = S.expeds.filter(function (e) { return e.lead === p[1]; })[0], at = E.STATION_IDS.filter(function (k) { return S.post[k] === p[1]; })[0];
         return (ex ? 'out: ' + E.DESTS[ex.dest].name : vc.status !== 'ready' ? vc.status : at ? E.STATIONS[at].name : 'home') + ' \u00b7 ' + Math.round(vc.fatigue) + '% tired';
+      case 'runl':
+        if (!S.bayBuilt) return 'No launch bay yet.';
+        if (!S.expeds.length) return 'No rails out.';
+        return S.expeds.length + ' of ' + E.bayCap(S) + ' rails out \u00b7 next back in ' + fmtTime(Math.min.apply(null, S.expeds.map(function (x) { return x.end - S.clock; })));
       case 'goaln': return nextGoal().label;
       case 'goalt': var gp = goalPart(); return Math.floor(gp.p * 100) + '% \u00b7 ' + etaText(gp.g.cost);
       case 'dil': return '\u00d7' + r.dil.toFixed(2);
@@ -418,17 +423,6 @@
       var nd = n[i].querySelector('.gn'); if (nd) nd.setAttribute('transform', 'rotate(' + (-90 + v * 180).toFixed(1) + ' 40 44)');
     }
   }
-  function pTelemetry() {
-    function cell(k, lab) { return '<div class="tcell"><small>' + lab + '</small><b data-bind="rate:' + k + '"></b><svg class="spark" data-spark="' + k + '" viewBox="0 0 200 40" preserveAspectRatio="none"></svg></div>'; }
-    function gauge(k, lab, bind) {
-      return '<div class="gauge"><svg data-gauge="' + k + '" viewBox="0 0 80 50"><path class="gb" d="M10 44 A30 30 0 0 1 70 44"/><path class="gf" d="M10 44 A30 30 0 0 1 70 44" stroke-dasharray="0 ' + ARC.toFixed(1) + '"/><line class="gn" x1="40" y1="44" x2="40" y2="22" transform="rotate(-90 40 44)"/></svg><b data-bind="' + bind + '"></b><small>' + lab + '</small></div>';
-    }
-    return '<h2>Telemetry <span class="muted small" style="letter-spacing:.04em;text-transform:none" data-bind="clk"></span></h2><div class="card telem">' +
-      '<div class="trow">' + cell('energy', 'Energy / s') + cell('research', 'Research / s') + cell('supplies', 'Supplies / s') + '</div>' +
-      '<div class="trow g">' + gauge('hull', 'Hull', 'hull') + gauge('orbit', 'Orbit', 'r') + gauge('dil', 'Time dilation', 'dil') + '</div>' +
-      '<div class="muted small tfoot"><span data-bind="yieldl"></span><span data-bind="stressl"></span></div></div>';
-  }
-
   function refresh() {
     var i, n;
     n = document.querySelectorAll('[data-bind]');
@@ -456,7 +450,7 @@
     if (dn) { var rd = tab !== 'deep' && deepReadyCached(); if (dn.classList.contains('ready') !== rd) dn.classList.toggle('ready', rd); }
     drawTelem();
     drawAlarm();
-    drawBlips();
+    drawUplink();
     var al = $('alarm').querySelectorAll('[data-bind="alleft"]');
     for (i = 0; i < al.length; i++) al[i].textContent = S.al.cur ? fmtTime(S.al.cur.exp - S.clock) : '';
   }
@@ -468,14 +462,43 @@
   function chip(key) { return '<div class="chip"><small>' + ic(key) + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
   function renderRes() { $('res').innerHTML = chip('energy') + chip('research') + chip('supplies') + chip('exotic'); }
 
-  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Logbook'], ['more', '\u22ef', 'More']];
+  var TABS = [['home', '\u2302', 'Home'], ['station', '\u25c9', 'Station'], ['trips', '\u2197', 'Trips'], ['gear', '\u2692', 'Gear'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Log']];
+  function inSettings() { return tab === 'more' || tab === 'stats' || tab === 'help'; }
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
-      var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
+      var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'gear' && !E.wsOpen(S)) || (t[0] === 'deep' && !S.flags.deep);
       var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur || (tab !== 'trips' && E.beatsWaiting(S))) ? '<span class="badge"></span>' : '';
-      if (t[0] === 'station' && S.al.cur) badge = '<span class="badge"></span>';
-      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || ((tab === 'stats' || tab === 'help') && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
+      if ((t[0] === 'station' && S.al.cur) || (t[0] === 'gear' && S.ws.offer && tab !== 'gear')) badge = '<span class="badge"></span>';
+      return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
+    var g = $('gearbtn'); if (g) g.setAttribute('aria-pressed', inSettings() ? 'true' : 'false');
+  }
+  // Jump to where something lives: a tab on a phone, a scroll on a wide window.
+  function goTo(w) {
+    dgClose();
+    if (w === 'con' || w === 'orbit') { tab = 'station'; stView = 'con'; }
+    else if (w === 'mods') { tab = 'station'; stView = 'mods'; }
+    else tab = w === 'ws' ? 'gear' : w;
+    window.scrollTo(0, 0); render();
+    if (!isWide()) return;
+    var el = $('sec-' + (w === 'con' || w === 'orbit' ? 'orbit' : w === 'mods' ? 'station' : tab));
+    if (el) el.scrollIntoView({ block: 'start' });
+  }
+  // The uplink dish: dim, pulses while sending, one quiet line when it gets home, amber until it does.
+  function drawUplink() {
+    var d = $('dish'), line = $('syncline'); if (!d) return;
+    var c = sy && sy.cfg(), st = c ? sy.status() : null, state = st ? st.state : '';
+    if (state === 'offline' || state === 'error' || state === 'refused') upAmber = true;
+    if (state === 'ok') upAmber = false;
+    if (!c) upAmber = false;
+    var cls = (state === 'syncing' ? 'sending ' : '') + (upAmber ? 'amber' : '');
+    if (d.className !== cls) d.className = cls;
+    var title = c ? syncStatus() + ' Tap to sync now.' : 'Cloud sync is not set up. Tap to set it up.';
+    if (d.title !== title) d.title = title;
+    if (state === 'ok' && st.at !== upAt) {
+      upAt = st.at; line.textContent = 'Sent home \u00b7 just now'; line.className = 'show';
+      clearTimeout(upT); upT = setTimeout(function () { line.className = ''; }, 3200);
+    }
   }
 
   // ---------- v0.3.13.1: stations (power, posts, alerts) ----------
@@ -521,7 +544,7 @@
     if (row) { row.scrollIntoView({ block: 'center' }); var b = row.querySelector('.answer'); if (b) b.focus({ preventScroll: true }); }
   }
 
-  // ---------- v0.3.13.1: Command's instruments (Bridge only), all from real game numbers ----------
+  // ---------- the next goal (Home and the ready strip) ----------
   function nextGoal() {
     if (S.flags.deep) return { label: 'Ring ' + (S.obs.rings + 1), cost: E.ringCost(S.obs.rings, S) };
     var best = null;
@@ -531,61 +554,24 @@
     return { label: 'Next ' + E.BUILDINGS[b].name, cost: { energy: E.buildingCost(S, b) } };
   }
   function goalPart() { var g = nextGoal(), p = 1; for (var k in g.cost) p = Math.min(p, S.res[k] / g.cost[k]); return { g: g, p: Math.max(0, p) }; }
-  function pInstruments() {
-    var h = '<div class="instr">';
-    h += '<div class="icell"><h2>Trip radar</h2><div class="card radar"><svg viewBox="0 0 200 130" aria-label="Where your trips are">' +
-      '<circle class="rr" cx="100" cy="65" r="24"/><circle class="rr" cx="100" cy="65" r="42"/><circle class="rr" cx="100" cy="65" r="60"/>' +
-      '<g class="sweep"><line x1="100" y1="65" x2="100" y2="5"/></g><circle class="home" cx="100" cy="65" r="4"/><g id="blips"></g></svg><div class="small muted" data-bind="radar"></div></div></div>';
-    h += '<div class="icell"><h2>Home link</h2><div class="card link">' + dial('dil', 1) + '<div class="small"><b data-bind="linkdil"></b></div><div class="small muted" data-bind="clk"></div>' +
-      '<div class="small muted">You are Command. This is the station\'s feed, stretched by the hole on its way home.</div></div></div>';
-    h += '<div class="icell"><h2>Crew vitals</h2><div class="card vitals">' + E.CREW_IDS.map(function (id) {
-      return '<div class="vrow"><b style="color:' + E.CREW[id].color + '">' + E.CREW[id].name + '</b><div class="bar"><i data-bar="fat:' + id + '"></i></div><span class="small muted" data-bind="vital:' + id + '"></span></div>';
-    }).join('') + '</div></div>';
-    h += '<div class="icell"><h2>Next goal</h2><div class="card goal"><div class="small"><b data-bind="goaln"></b></div><div class="bar"><i data-bar="goal"></i></div><div class="small muted" data-bind="goalt"></div></div></div>';
-    return h + '</div>';
+  function scoopBtn() { return '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>'; }
+  function moduleCard(id) {
+    var b = E.BUILDINGS[id];
+    return '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted" data-bind="cnt:' + id + '"></span><div class="muted small">' + b.desc + '</div></div>' +
+      '<div class="right small muted" data-bind="brate:' + id + '"></div></div>' +
+      '<div class="muted small ms" data-bind="ms:' + id + '"></div>' +
+      '<button class="btn holdable" data-act="buy" data-hold="1" data-id="' + id + '" data-can="b:' + id + '" data-bind="buyl:' + id + '"></button></div>';
   }
-  var blipKey = '';
-  function drawBlips() {
-    var g = $('blips'); if (!g) { blipKey = ''; return; }
-    var R = { debris: 24, ring: 42, skirt: 60 }, out = '';
-    S.expeds.forEach(function (e, i) {
-      var p = Math.max(0, Math.min(1, (S.clock - e.start) / (e.end - e.start))), far = p < 0.5 ? p * 2 : (1 - p) * 2, r = 6 + (R[e.dest] - 6) * far, a = -0.9 + (e.rail || i) * 1.9;
-      var x = (100 + Math.cos(a) * r).toFixed(1), y = (65 + Math.sin(a) * r).toFixed(1);
-      out += '<circle class="blip ' + (p < 0.5 ? 'out' : 'back') + '" cx="' + x + '" cy="' + y + '" r="3.5"/><text x="' + x + '" y="' + (y - 6) + '">' + E.CREW[e.lead].name + '</text>';
-    });
-    S.strand.forEach(function (t, i) {
-      var r = R[t.dest] || 60, a = 2.3 + i * 0.8, x = (100 + Math.cos(a) * r).toFixed(1), y = (65 + Math.sin(a) * r).toFixed(1);
-      out += '<circle class="blip lost" cx="' + x + '" cy="' + y + '" r="3.5"/><text x="' + x + '" y="' + (y - 6) + '">' + E.CREW[t.crew].name + '</text>';
-    });
-    if (out !== blipKey || !g.firstChild) { g.innerHTML = out; blipKey = out; }
+  // Power, Console and orbit: everything that steers the station.
+  function pControls() {
+    return pStations() + (E.wsOpen(S) ? pConsole() : '') + '<div id="sec-orbit"><h2>Orbit</h2>' + pOrbit() + '</div>';
   }
-
-  function pStation(part) {      // part (Bridge only): 'top' = scoop + Console, 'rest' = modules and below
-    var h = '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>';
-    if (E.wsOpen(S)) {
-      if (!isWide()) {
-        h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Station'], ['con', 'Console' + (S.oc.sys ? ' \u2022' : '')], ['ws', 'Workshop' + (S.ws.offer ? ' \u2022 pick' : '')]].map(function (v) {
-          return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
-        }).join('') + '</div>' + (stView === 'mods' ? h : '');
-        if (stView === 'ws') return h + pWorkshop();
-        if (stView === 'con') return h + pStations() + pConsole();
-      } else if (part === 'rest') { /* stations are added below */ }
-      else h += (part === 'top' ? '' : pStations()) + pConsole();
-    }
-    if (part === 'top') return h;
-    if (part === 'rest') h = pStations();
-    h += pChatter();
-    h += '<h2>Station modules</h2>';
+  function pModules() {
+    var h = pChatter() + '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
       return '<button class="pick mini' + (S.set.qty === q[0] ? ' on' : '') + '" data-act="qty" data-id="' + q[0] + '" aria-pressed="' + (S.set.qty === q[0]) + '">' + q[1] + '</button>';
     }).join('') + '<span class="muted small" style="align-self:center">Hold a button to keep buying.</span></div>';
-    E.BUILDING_IDS.forEach(function (id) {
-      var b = E.BUILDINGS[id];
-      h += '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted" data-bind="cnt:' + id + '"></span><div class="muted small">' + b.desc + '</div></div>' +
-        '<div class="right small muted" data-bind="brate:' + id + '"></div></div>' +
-        '<div class="muted small ms" data-bind="ms:' + id + '"></div>' +
-        '<button class="btn holdable" data-act="buy" data-hold="1" data-id="' + id + '" data-can="b:' + id + '" data-bind="buyl:' + id + '"></button></div>';
-    });
+    E.BUILDING_IDS.forEach(function (id) { h += moduleCard(id); });
     var ups = E.UPGRADE_IDS.filter(function (id) { return E.upgradeVisible(S, id); });
     h += '<h2>The Faculty</h2>';
     if (!ups.length) h += '<div class="card muted small">' + (Object.keys(S.upg).length ? 'Nothing new on the board right now. New ideas turn up when Faculty experiments finish, trips go farther and the orbit moves in.' : 'The Faculty is thinking. Build a couple of labs and new ideas will turn up.') + '</div>';
@@ -601,6 +587,78 @@
     h += '<button class="btn alt" data-act="cats">\ud83d\udc08\u200d\u2b1b Nami &amp; Jinx</button>';
     return h;
   }
+  function pStation() {
+    if (isWide()) return scoopBtn() + (E.wsOpen(S) ? pControls() + pModules() : pModules() + pControls());
+    var h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Modules'], ['con', 'Controls' + (S.oc.sys ? ' \u2022' : '') + (S.al.cur ? ' \u2022 alert' : '')]].map(function (v) {
+      return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
+    }).join('') + '</div>';
+    return h + (stView === 'con' ? pControls() : scoopBtn() + pModules());
+  }
+  function pGear() {
+    if (!E.wsOpen(S)) return '<div class="card dimcard muted small">Nothing to work on yet. Bring salvage home from a trip and the Workshop opens here.</div>';
+    return pWorkshop() + '<div class="card dimcard muted small">Room for gear slots, salvaged parts and destination passages. Not built yet.</div>';
+  }
+
+  // ---------- v0.4.1.1: Home (only what is ready) and the ready strip under the hole ----------
+  function readyModule() {
+    var best = null, cost = Infinity;
+    E.BUILDING_IDS.forEach(function (id) { var c = E.buildingCost(S, id); if (c < cost && can('b:' + id)) { cost = c; best = id; } });
+    return best;
+  }
+  function readyLine() {
+    if (!E.wsOpen(S)) return null;
+    for (var i = 0; i < E.WS_IDS.length; i++) if (E.wsCanBuy(S, E.WS_IDS[i]).ok) return E.WS_IDS[i];
+    return null;
+  }
+  function railsReady() { return E.wsOpen(S) && S.bayBuilt && E.hasPlan(S) && E.railRows(S).some(function (w) { return w.ok; }); }
+  function needs() {
+    var out = [];
+    function add(k, text, label, act, id) { out.push({ k: k, text: text, label: label, act: act, id: id }); }
+    if (S.breach) add('breach', 'Hull breach. Production is at 30%.', 'Open', 'go', 'con');
+    else if (S.hull < 60) add('hull', 'The hull is getting low.', 'Open', 'go', 'con');
+    if (S.al.cur) add('alert', E.STATIONS[S.al.cur.sys].name + ': ' + S.al.cur.text, 'Answer', 'algo', '');
+    S.strand.forEach(function (t) { if (!t.rescue) add('strand' + t.id, E.CREW[t.crew].name + ' is stranded.', 'Open', 'go', 'trips'); });
+    if (E.beatsWaiting(S)) add('beat' + E.beatQueue(S).id, 'A trip card is waiting.', 'Open', 'go', 'trips');
+    if (S.ws.offer) add('offer', 'A Workshop part is waiting.', 'Pick', 'go', 'gear');
+    return out;
+  }
+  function needRow(n) {
+    return '<div class="need"><span>' + esc(nice(n.text)) + '</span><button type="button" class="btn slim go" data-act="' + n.act + '" data-id="' + n.id + '">' + n.label + '</button></div>';
+  }
+  function railsBtn() {
+    if (!railsReady()) return '';
+    return '<button type="button" class="btn go fallbtn railbtn" data-rails="1" data-f="rails"><i></i><span>Hold to launch free rails</span></button><div class="small muted swplan" data-bind="swplan"></div>';
+  }
+  function pHome() {
+    dgCheck();
+    var h = E.wsOpen(S) ? '' : scoopBtn(), list = needs();
+    var mod = readyModule(), line = readyLine();
+    if (list.length || S.sig.cur) {
+      h += '<h2>Needs you</h2>' + (list.length ? '<div class="card warn">' + list.map(needRow).join('') + '</div>' : '') + (S.sig.cur ? sigCard() : '');
+    }
+    if (mod || line) {
+      h += '<h2>Ready to buy</h2>' + (mod ? moduleCard(mod) : '');
+      if (line) h += '<div class="card"><b>' + E.WS[line].name + '</b> <span class="muted small">Workshop level ' + (S.ws.lv[line] || 0) + '</span>' +
+        '<button class="btn" data-act="wsbuy" data-id="' + line + '" data-can="ws:' + line + '" data-bind="wscost:' + line + '"></button></div>';
+    }
+    if (S.bayBuilt || S.flags.deep) {
+      h += '<h2>Running</h2><div class="card">';
+      if (S.bayBuilt) h += '<div class="need"><span data-bind="runl"></span><button type="button" class="btn slim alt" data-act="go" data-id="trips">Trips</button></div>';
+      if (S.flags.deep) h += '<div class="need"><span class="grow"><b data-bind="goaln"></b><div class="bar"><i data-bar="goal"></i></div><span class="muted small" data-bind="goalt"></span></span><button type="button" class="btn slim alt" data-act="go" data-id="deep">Deep</button></div>';
+      h += '</div>';
+    }
+    h += railsBtn();
+    if (!list.length && !S.sig.cur && !mod && !line) h += '<div class="card muted small">Nothing needs you. The station is running.</div>';
+    return h;
+  }
+  function pStrip() {
+    var list = needs();
+    if (S.sig.cur) list.push({ text: 'A radio signal is waiting.', label: 'Open', act: 'go', id: 'trips' });
+    return '<div class="strip"><div class="card goal"><div class="small muted">Next goal</div><div class="small"><b data-bind="goaln"></b></div><div class="bar"><i data-bar="goal"></i></div><div class="small muted" data-bind="goalt"></div></div>' +
+      '<div class="card"><div class="small muted">Trips</div><div class="small" data-bind="runl"></div>' + railsBtn() + '</div>' +
+      '<div class="card' + (list.length ? ' warn' : '') + '"><div class="small muted">Alerts</div>' + (list.length ? list.map(needRow).join('') : '<div class="small muted">All quiet.</div>') + '</div></div>';
+  }
+  function homeKey() { return [needs().map(function (n) { return n.k; }).join(), readyModule(), readyLine(), railsReady(), S.expeds.length, S.hull < 60, planOpen, logAll, xpOpen].join(); }
 
   // v0.3.10: bonded leads who are both home talk; a new exchange every few minutes of station time.
   function pChatter() {
@@ -669,10 +727,6 @@
     h += '<span class="slide"><input type="range" class="lever" min="0" max="2" step="1" value="' + pos + '" data-lever data-f="lever" data-can="lever" aria-label="Overclock lever" aria-valuetext="' + ['Off', 'On', 'Push past the limit'][pos] + '"></span>' +
       '<div class="marks small muted" aria-hidden="true"><span>Off</span><span>On</span><span>Push</span></div>' +
       (S.oc.push ? '<div class="small" style="color:var(--warn);margin-top:4px">Past 100 heat: \u00d72, rising hull stress, and a breach at 150.</div>' : '');
-    h += '<div class="orow">' + dial('stress', 0.5) + '<div><b class="small">Orbit</b> <span class="small muted">hull stress needle</span><div class="small" data-bind="opre"></div></div></div>' +
-      '<span class="slide"><input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer"></span>' +
-      '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
-      '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button>';
     return h + pAddons() + '</div>';
   }
   // ---------- v0.3.9.3c: Console add-ons ----------
@@ -944,17 +998,19 @@
     var open = E.XP_IDS.filter(function (id) { return E.xpVisible(S, id); });
     open.sort(function (a, b) { return (S.xp.done[a] ? 1 : 0) - (S.xp.done[b] ? 1 : 0); });      // new experiments first
     open.forEach(function (id) {
-      var x = E.XP[id]; any = true;
-      if (S.xp.done[id]) {
-        var n = E.xpLv(S, id), k = E.XPL[id];
-        h += '<div class="card xplv"><b>' + x.name + '</b> <span class="tag">level ' + (n + 1) + '</span>' +
-          '<div class="small" style="margin-top:4px">Level ' + (n + 2) + ': ' + k.label + ' ' + bonusPct(E.xpBonusAt(id, n)) + ' \u2192 <b>' + bonusPct(E.xpBonusAt(id, n + 1)) + '</b> \u00b7 takes ' + fmtTime(E.xpDuration(S, id)) + '</div>' +
-          '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '" data-bind="xpcost:' + id + '"></button></div>';
-        return;
+      var x = E.XP[id], lv = S.xp.done[id], n, k, short, more, btn; any = true;
+      if (lv) {
+        n = E.xpLv(S, id); k = E.XPL[id];
+        short = 'level ' + (n + 1) + ' \u00b7 ' + fmtTime(E.xpDuration(S, id));
+        more = 'Level ' + (n + 2) + ': ' + k.label + ' ' + bonusPct(E.xpBonusAt(id, n)) + ' \u2192 <b>' + bonusPct(E.xpBonusAt(id, n + 1)) + '</b>';
+        btn = '<button class="btn slim" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '" data-bind="xpcost:' + id + '"></button>';
+      } else {
+        short = fmtTime(E.xpDuration(S, id)) + ' \u00b7 ' + (x.unlock ? E.UPGRADES[x.unlock].name : x.gain);
+        more = x.blurb;
+        btn = '<button class="btn slim" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costH(x.cost) + '</button>';
       }
-      h += '<div class="card"><b>' + x.name + '</b><div class="muted small">' + x.blurb + '</div>' +
-        '<div class="small" style="margin-top:4px">Takes ' + fmtTime(E.xpDuration(S, id)) + ' \u00b7 ' + (x.unlock ? 'unlocks <b>' + E.UPGRADES[x.unlock].name + '</b>' : '<b>' + x.gain + '</b>') + '</div>' +
-        '<button class="btn" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costH(x.cost) + '</button></div>';
+      h += '<div class="card xline' + (lv ? ' xplv' : '') + '"><button type="button" class="xname" data-act="xpinfo" data-id="' + id + '" aria-expanded="' + (xpOpen === id) + '"><b>' + x.name + '</b><span class="small muted">' + short + '</span></button>' + btn +
+        (xpOpen === id ? '<div class="muted small xmore">' + more + '</div>' : '') + '</div>';
     });
     var done = E.XP_IDS.filter(function (id) { return S.xp.done[id]; });
     if (!any && !done.length) h += '<div class="card muted small">Nothing to test yet.</div>';
@@ -1049,14 +1105,14 @@
       var idxs = [], tunedN = 0, i;
       for (i = n - 1; i >= 0; i--) { if ((S.obs.lv[i] || 0) >= mm) tunedN++; if (!(S.set.fold.tuned && (S.obs.lv[i] || 0) >= mm)) idxs.push(i); }
       if (tunedN) h += foldBtn('tuned', 'Tuned rings', tunedN);
-      var shownIdx = showAllRings ? idxs : idxs.slice(0, 6);
+      var shownIdx = showAllRings ? idxs : idxs.slice(0, 3);
       shownIdx.forEach(function (i) {
         var lv = S.obs.lv[i] || 0, k = E.ringKind(i);
         h += '<div class="card ringrow"><div class="row"><div><span class="dot" style="background:' + KIND_COLOR[k] + '"></span><b>' + esc(E.ringName(i)) + '</b> <span class="muted small" data-bind="mlv:' + i + '"></span>' +
           (lv >= mm ? ' <span class="tag good">tuned</span>' : ' ' + pinBtn('micro', i) + '<div class="muted small" data-bind="eta:micro:' + i + '"></div>') + '</div>' +
           (lv >= mm ? '' : '<button class="btn slim alt holdable" data-act="micro" data-hold="1" data-id="' + i + '" data-can="micro:' + i + '" data-bind="mcost:' + i + '"></button>') + '</div></div>';
       });
-      if (idxs.length > 6) h += '<button class="btn alt" data-act="allrings">' + (showAllRings ? 'Show fewer rings' : 'Show all ' + idxs.length + ' rings') + '</button>';
+      if (idxs.length > 3) h += '<button class="btn alt" data-act="allrings">' + (showAllRings ? 'Show fewer rings' : 'Show all ' + idxs.length + ' rings') + '</button>';
     }
     return h;
   }
@@ -1168,7 +1224,7 @@
   function pHelp() {
     return '<button class="btn alt" data-act="tab" data-id="more">Back</button><h2>How to play</h2>' + window.EHTut.guide(S, E).map(function (g) {
       return '<div class="card"><b>' + g[0] + '</b><div class="small">' + g[1] + '</div></div>';
-    }).join('') + '<div class="muted small" style="margin:4px 2px">More shows up here as you find it.</div>';
+    }).join('') + '<div class="muted small" style="margin:4px 2px">Further pages turn up as you find things.</div>';
   }
   function tipNow() { var t = window.EHTut && E ? window.EHTut.current(S, E) : null; return t && !awayReport && !S.queue.length && !evOpen ? t : null; }
   function renderTip() {
@@ -1206,6 +1262,10 @@
       '<div class="muted small" style="margin-top:6px">Tidal stress <span data-bind="drain"></span> \u00b7 repair <span data-bind="repair"></span> (costs supplies)</div>' +
       (S.breach || S.hull < E.HULLKIT.below ? '<button class="btn go" data-act="hullkit" data-can="hullkit" data-bind="hullkit"></button><div class="muted small">One press: hull +' + E.HULLKIT.heal + '%.</div>' : '') +
       '<div class="ladder">' + E.ORBITS.map(function (r, i) { return '<i class="' + (i < S.orbit ? 'done' : i === S.orbit ? 'now' : '') + '" title="' + r + ' Rs"></i>'; }).join('') + '</div></div>';
+    if (E.wsOpen(S)) h += '<div class="card console"><div class="orow first">' + dial('stress', 0.5) + '<div><b class="small">Orbit</b> <span class="small muted">hull stress needle</span><div class="small" data-bind="opre"></div></div></div>' +
+      '<span class="slide"><input type="range" class="orbit" min="0" max="' + (E.ORBITS.length - 1) + '" step="1" value="' + orbitAim() + '" data-orbit data-f="orbit" aria-label="Orbit: farther to closer"></span>' +
+      '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
+      '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button></div>';
     h += '<div class="muted small" style="margin:4px 2px">Closer orbits run the station deeper in the hole\'s time well: more of the outside universe arrives per station-second. Yield is dilation cubed. The tides get harsher too.</div>';
     h += c ? '<button class="btn go" data-act="orbit" data-can="orbit">Move closer to ' + E.ORBITS[S.orbit + 1] + ' Rs \u00b7 ' + costH(c) + '</button>' : '<div class="card muted">You are as close as this station can go.</div>';
     h += '<button class="btn alt" data-act="back"' + (S.orbit <= 0 ? ' disabled' : '') + '>Back off one step (free)</button>';
@@ -1355,8 +1415,15 @@
         h += '<div class="card"><div class="row"><div><b>' + E.CREW[e.lead].name + '</b> \u2192 ' + E.DESTS[e.dest].name + '</div><div class="small muted" data-bind="expt:' + e.id + '"></div></div><div class="bar"><i data-bar="exp:' + e.id + '"></i></div>' + beatCard(e, bq) + '</div>';
       });
     }
-    // planner
-    h += '<h2>Plan an expedition</h2><div class="card">';
+    // planner (folds away while every rail is out)
+    var full = S.expeds.length >= E.bayCap(S);
+    var autorow = '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
+      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
+    var crew = '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
+    h += '<h2>Plan an expedition</h2>';
+    if (full) h += '<button type="button" class="btn alt" data-act="planopen" aria-expanded="' + planOpen + '" style="margin:0 0 10px">' + (planOpen ? 'Hide the planner' : 'Every rail is out \u00b7 show the planner') + '</button>';
+    if (full && !planOpen) return h + '<div class="card">' + autorow + crew;
+    h += '<div class="card">';
     h += '<div class="small muted">Destination</div><div class="chips">';
     E.DEST_IDS.forEach(function (id) {
       var d = E.DESTS[id], un = E.destUnlocked(S, id);
@@ -1390,10 +1457,7 @@
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
     if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.beatTimes(sel.dest, selLen()).length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
     h += '<button class="btn go" data-act="launch" data-can="launch">Launch</button>';
-    h += '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
-      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
-    h += '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
-    return h;
+    return h + autorow + crew;
   }
 
   // ---------- v0.3.14: Logbook (ship's log with the hole's notes between, the Faculty, the other log) ----------
@@ -1405,18 +1469,21 @@
     for (var i = 0; i < n; i++) h += '<div class="log"><small class="muted">Part ' + (i + 1) + '</small><br>' + esc(all[i]) + '</div>';
     return h + (n < all.length ? '<div class="muted small" style="margin-top:6px">The rest turns up on the radio.</div>' : '') + '</div>';
   }
-  function logEntry(cls, head, text, extra) { return '<div class="entry ' + cls + '"><small>' + head + '</small><p>' + esc(text) + '</p>' + (extra || '') + '</div>'; }
+  function logEntry(cls, head, text, extra) { return '<div class="entry ' + cls + '"><small>' + head + '</small><p>' + esc(nice(text)) + '</p>' + (extra || '') + '</div>'; }
   function pShip() {
     var all = S.log.map(function (d) { return { d: d, ship: true }; });
     S.diary.forEach(function (d, i) { if (d.who !== 'faculty') all.push({ d: d, n: i + 1 }); });
     all.sort(function (a, b) { return b.d.t - a.d.t || (b.d.q || 0) - (a.d.q || 0) || (b.n || 0) - (a.n || 0); });
     var h = S.log.length ? '' : '<div class="muted small" style="margin:2px">The ship\u2019s log starts with the next thing that happens. The hole\u2019s older notes are below.</div>';
+    var lim = isWide() ? 8 : 20, total = all.length;
+    if (!logAll) all = all.slice(0, lim);
+    var more = total > lim ? '<button type="button" class="btn alt" data-act="logall" aria-expanded="' + logAll + '">' + (logAll ? 'Show less' : 'Open all ' + total) + '</button>' : '';
     return h + all.map(function (x) {
       var d = x.d, when = 'station time ' + fmtTime(d.t);
       if (!x.ship) return logEntry('hole', 'The hole \u00b7 entry ' + x.n + ' \u00b7 ' + when, d.text);
       var say = d.say && E.CREW[d.say[0]];
-      return logEntry('ship', 'Ship\u2019s log \u00b7 ' + when, d.text, say ? '<div class="say"><b><span class="dot" style="background:' + say.color + '"></span>' + say.name + '</b> ' + esc(d.say[1]) + '</div>' : '');
-    }).join('');
+      return logEntry('ship', 'Ship\u2019s log \u00b7 ' + when, d.text, say ? '<div class="say"><b><span class="dot" style="background:' + say.color + '"></span>' + say.name + '</b> ' + esc(nice(d.say[1])) + '</div>' : '');
+    }).join('') + more;
   }
   function pFaculty() {
     return S.diary.filter(function (d) { return d.who === 'faculty'; }).reverse().map(function (d) { return logEntry('fac', 'The Faculty \u00b7 station time ' + fmtTime(d.t), d.text); }).join('');
@@ -1443,7 +1510,7 @@
   }
 
   function pMore() {
-    var h = '<div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
+    var h = '<button type="button" class="btn alt" data-act="gearbtn" style="margin:0 0 10px">Done</button><div class="card"><b>Event Horizon</b> <span class="muted">v' + E.GAME_VERSION + '</span><div class="muted small">Saves automatically on this device. Works offline once loaded.</div>' +
       '<div class="muted small" style="margin-top:6px">Station time ' + fmtTime(S.clock) + ' \u00b7 ' + S.rescues + ' rescues \u00b7 ' + S.ev.count + ' events \u00b7 ' + S.cats.pets + ' cat pets</div></div>';
     h += '<h2>Settings</h2><div class="card">' +
       '<div class="small"><b>Theme</b> <span class="muted">this device only</span></div><div class="chips" style="margin-bottom:12px">' +
@@ -1479,7 +1546,7 @@
     h += '<button class="btn" data-act="help">How to play</button><button class="btn alt" data-act="tutreplay">Show all tips again</button>';
     h += '<button class="btn" data-act="stats">Stats (screenshot-friendly)</button>';
     h += '<button class="btn alt" data-act="savenow">Save now</button>';
-    h += syncCard();
+    h += '<div id="sec-sync">' + syncCard() + '</div>';
     h += '<button class="btn alt" data-act="export">Export save (copy to keep a backup)</button>';
     if (exportText) h += '<textarea id="exp" readonly>' + esc(exportText) + '</textarea><button class="btn alt" data-act="copy">Copy to clipboard</button>';
     h += '<textarea id="imp" placeholder="Paste a save string here to import it"></textarea><button class="btn alt" data-act="import">Import pasted save</button>';
@@ -1515,11 +1582,11 @@
         }).join('') + '<button class="btn alt" data-act="evclose">Decide later</button></div></div>';
     }
     if (!m) return '';
-    return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(m.title) + '</h3><p>' + esc(m.body) + '</p><button class="btn go" data-act="ok" autofocus>OK</button></div></div>';
+    return '<div class="veil"><div class="modal" role="dialog" aria-modal="true"><h3>' + esc(m.title) + '</h3><p>' + esc(nice(m.body)) + '</p><button class="btn go" data-act="ok" autofocus>OK</button></div></div>';
   }
 
   function sigNow() {
-    return [tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [homeKey(), tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       bridgeN(), bridgePref(), holeLeft(), screenW() >= 1500, E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
@@ -1533,11 +1600,15 @@
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
   var mq = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : null;
   function isWide() { return !!(mq && mq.matches); }
+  function sec(id, title, body) { return '<div id="sec-' + id + '">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</div>'; }
+  function pSettings() { return tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore(); }
+  function colBuild() { return sec('station', '', pStation()); }
+  function colGear() { return sec('gear', 'Gear', pGear()); }
+  function colTrips() { return sec('trips', S.flags.signal ? '' : 'Trips', pTrips()); }
+  function colFound() { return (S.flags.deep ? sec('deep', 'Deep', pDeep()) : '') + sec('diary', 'Logbook', pLogbook()); }
+  // One wide screen: build on the left, what is ready and what you discover under the hole, what you send on the right.
   function wideCols() {
-    var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
-    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Logbook</h2>' + pLogbook();
-    var R = tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
-    return [L, M, R];
+    return [colBuild() + colGear(), pStrip() + colFound(), inSettings() ? pSettings() : colTrips()];
   }
   // Setting card, shown once there is a second screen or the window is wide enough to use.
   function bridgeCard() {
@@ -1549,15 +1620,9 @@
       (n === 2 ? '<div class="small" style="margin-top:8px">The hole is on the</div><div class="chips">' + pick('setbside', 'l', 'Left screen', holeLeft()) + pick('setbside', 'r', 'Right screen', !holeLeft()) + '</div>' : '') +
       (n ? '' : '<div class="muted small" style="margin-top:6px">To stretch: F11 only fills one screen. Run the Stretch Bridge file on your PC (2 or 3 screens), or un-maximize the window and drag its edges across them.</div>');
   }
-  // Bridge columns: Engineering and Comms, each split into side-by-side columns that scroll on their own.
-  // Both get a third column when a screen is wide enough, so there is less to scroll.
+  // Bridge columns: what you build on the left (Station, Gear), what you send and discover on the right (Trips, Deep and Log).
   function bridgeCols() {
-    var mon = screenW() / (uiBase() * uiEff()), three = mon >= (bridgeN() === 3 ? 2100 : 2800);
-    var top = pStation('top'), rest = pStation('rest'), orbit = '<h2>Orbit</h2>' + pOrbit(), more = (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '');
-    var diary = '<h2>Logbook</h2>' + pLogbook();
-    var comms = tab === 'stats' || tab === 'help' || !three ? [wideCols()[2], diary] : [(S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips(), pMore(), diary];
-    return { eng: three ? [top, rest, orbit + more] : [top + orbit, rest + more], scope: '<div class="deck"><div class="tele">' + pTelemetry() + '</div>' + pInstruments() + '</div>',
-      comms: comms };
+    return { eng: [colBuild(), colGear()], scope: pStrip(), comms: [inSettings() ? pSettings() : colTrips(), colFound()] };
   }
   // The columns stay in the page between redraws, so their scroll position does too.
   function setCols(col, title, parts) {
@@ -1596,7 +1661,7 @@
     if (br) {
       p.innerHTML = '';
       var bc = bridgeCols();
-      setCols($('colL'), 'Engineering', bc.eng); $('colM').innerHTML = bc.scope; setCols($('colR'), 'Comms', bc.comms); blipKey = '';
+      setCols($('colL'), 'Engineering', bc.eng); $('colM').innerHTML = bc.scope; setCols($('colR'), 'Comms', bc.comms);
     } else if (wide) {
       p.innerHTML = '';
       var c = wideCols();
@@ -1604,7 +1669,7 @@
     } else {
       $('colL').innerHTML = ''; $('colM').innerHTML = ''; $('colR').innerHTML = '';
     }
-    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pLogbook() : tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore();
+    var html = wide ? '' : tab === 'home' ? pHome() : tab === 'station' ? pStation() : tab === 'gear' ? pGear() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pLogbook() : tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore();
     if (!wide) p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
@@ -1627,6 +1692,15 @@
     var id = el.getAttribute('data-id'), r;
     switch (a) {
       case 'tab': dgClose(); tab = id; window.scrollTo(0, 0); exportText = ''; syShow = false; break;
+      case 'gearbtn': dgClose(); if (inSettings()) tab = backTab; else { backTab = tab; tab = 'more'; } window.scrollTo(0, 0); exportText = ''; syShow = false; break;
+      case 'go': goTo(id); return;
+      case 'dish':
+        if (!sy || !sy.cfg()) { if (!inSettings()) backTab = tab; goTo('more'); var sc = $('sec-sync'); if (sc) sc.scrollIntoView({ block: 'start' }); return; }
+        sy.sync('manual').then(function (x) { if (x.kind !== 'pushed') syncMsg(x); else refresh(); }, function () { toast('Sync hit an error.'); });
+        refresh(); return;
+      case 'planopen': planOpen = !planOpen; break;
+      case 'logall': logAll = !logAll; break;
+      case 'xpinfo': xpOpen = xpOpen === id ? '' : id; break;
       case 'scoop': E.scoop(S); refresh(); return;
       case 'pw': r = E.movePower(S, id, +el.getAttribute('data-d')); buzz(); break;
       case 'pweven': r = E.evenPower(S); break;
@@ -1674,8 +1748,7 @@
         swMsg = r.msg; clearTimeout(swT); swT = setTimeout(function () { swMsg = ''; }, 8000); break;      // the next tick redraws, never under a finger
       case 'intercom': icom = E.advise(S); S.con.used = true; buzz(); break;
       case 'icgo':
-        if (icom && icom.go) { if (icom.go === 'con' || icom.go === 'ws' || icom.go === 'mods') { tab = 'station'; stView = icom.go; } else tab = icom.go; window.scrollTo(0, 0); }
-        icom = null; break;
+        var to = icom && icom.go; icom = null; if (to) { goTo(to); return; } break;
       case 'catbtn': r = { msg: CAT[catN++ % CAT.length] }; buzz(); break;
       case 'conhelp': conHelp = !conHelp; break;
       case 'orbitset': r = E.orbitTo(S, orbitAim()); if (r.ok) sel.orbit = null; break;
@@ -1751,7 +1824,7 @@
         try { var b = localStorage.getItem(BAK), bs = b ? E.deserialize(b) : null; if (!bs) { toast('No backup yet.'); return; } S = bs; S.wall = Date.now(); setRun(); save(true); toast('Backup restored.'); } catch (e) { toast('No backup yet.'); return; }
         break;
       case 'reset':
-        if (resetArm > Date.now()) { try { localStorage.setItem(BAK, E.serialize(S)); } catch (e) {} S = E.newState(); S.wall = Date.now(); S.created = S.wall; resetArm = 0; tab = 'station'; setRun(); save(true); toast('Game reset. (Old save kept as a backup.)'); }
+        if (resetArm > Date.now()) { try { localStorage.setItem(BAK, E.serialize(S)); } catch (e) {} S = E.newState(); S.wall = Date.now(); S.created = S.wall; resetArm = 0; tab = 'home'; backTab = 'home'; setRun(); save(true); toast('Game reset. (Old save kept as a backup.)'); }
         else { resetArm = Date.now() + 4000; setTimeout(function () { if (resetArm && resetArm <= Date.now()) { resetArm = 0; lastSig = ''; } }, 4200); }
         break;
     }
@@ -1913,6 +1986,26 @@
   document.addEventListener('keydown', function (ev) { var el = fallEl(ev); if (el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); if (!ev.repeat) fallStart(el); } });
   document.addEventListener('keyup', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') fallStop(); });
   document.addEventListener('contextmenu', function (ev) { if (fallEl(ev)) ev.preventDefault(); });
+  // v0.4.1.1: hold to launch every free rail from Home or the ready strip (same as the Console switch, no accidental launches)
+  var RAIL_HOLD = 900;
+  function railStop() { if (!railHold) return; clearTimeout(railHold.t); railHold.el.classList.remove('holding'); railHold = null; }
+  function railStart(el) {
+    if (railHold) return;
+    el.classList.add('holding');
+    railHold = { el: el, t: setTimeout(function () {
+      railStop();
+      var r = E.launchAll(S); if (r.ok) { S.con.used = true; buzz(); save(true); }
+      toast(r.msg); render();
+    }, RAIL_HOLD) };
+  }
+  function railEl(ev) { return ev.target && ev.target.closest ? ev.target.closest('[data-rails]') : null; }
+  document.addEventListener('pointerdown', function (ev) { var el = railEl(ev); if (el && ev.button === 0 && !tap.dead) railStart(el); });
+  ['pointerup', 'pointercancel', 'blur'].forEach(function (n) { window.addEventListener(n, railStop); });
+  document.addEventListener('pointermove', function (ev) { if (railHold && ev.pointerType !== 'mouse' && tap.dead) railStop(); });
+  document.addEventListener('pointerout', function (ev) { if (railHold && railEl(ev) === railHold.el && !railHold.el.contains(ev.relatedTarget)) railStop(); });
+  document.addEventListener('keydown', function (ev) { var el = railEl(ev); if (el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); if (!ev.repeat) railStart(el); } });
+  document.addEventListener('keyup', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') railStop(); });
+  document.addEventListener('contextmenu', function (ev) { if (railEl(ev)) ev.preventDefault(); });
   function doFall() {
     var r = E.fallIn(S);
     if (!r.ok) { toast(r.msg); return; }
@@ -1993,7 +2086,7 @@
     sampleHist(false);
     save(false);
     if (sy && !document.hidden && sy.due()) sy.sync('auto').then(function (r) { if (r.kind === 'kept' || r.kind === 'refused') syncMsg(r); });
-    if (!hold && !pressWait && !uiDrag && !grab && !fallHold && sigNow() !== lastSig) render(); else refresh();
+    if (!hold && !pressWait && !uiDrag && !grab && !fallHold && !railHold && sigNow() !== lastSig) render(); else refresh();
   }
 
   // v0.3.7.1: scene zoom buttons (the wheel, drag and pinch live in scene.js). Static DOM inside #stage, so a re-render never touches them.

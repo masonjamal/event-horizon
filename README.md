@@ -7,7 +7,7 @@ Part of Static & Smoke. Made for Mason.
 ## Play / install
 Open the Pages link for this repo on your phone, then use the browser menu: **Add to Home Screen** (Chrome on Android: "Install app"). After the first load it runs offline.
 
-Saves live in the browser on that device (upgrading never touches them). **More > Export save** gives you a backup string; **Import** restores it.
+Saves live in the browser on that device (upgrading never touches them). **Settings (gear) > Export save** gives you a backup string; **Import** restores it.
 
 ## What's in it (v0.3.9)
 - Station idle loop: Collectors, Labs, Hydroponics, Faculty research
@@ -20,7 +20,7 @@ Saves live in the browser on that device (upgrading never touches them). **More 
 - Faculty experiments: timed projects (measure the hole's spin, image the shadow, ...) that keep running while the app is closed and unlock bigger upgrades
 - **Deep tab (v0.3.0, the long game).** Ring Observatory: endless ring tiers that cost research and exotic matter, each drawn around the hole, each a permanent bonus with a diary line, each tunable 8 times for small cheap wins. Open Problems: a branching tree of Faculty puzzles where some answers close others (a build choice), each with a perk and a Faculty line, plus endless "new questions" after five solved. A "Next up" button always points at the closest thing to buy.
 - **Quality of life (v0.3.1).** Hold Build, Tune or a module button to keep buying (slow at first, then faster; stops on release, when you can not afford the next one, or if your finger slides off; Ring and Open Problem starts stay single tap). Buy x1 / x10 / Max for modules. "Tune all affordable" on the Deep tab (cheapest first, tune-ups only). Pin a goal with the star on a ring, tune-up or problem and Next up shows its ETA and progress. A quiet ready dot on the Deep tab. A haptic tick on a buy. Collapsible Solved and Tuned sections. "While you were away" also lists what you can now afford. Settings in More: haptics, hold speed, reduced scene, number format.
-- **Stats page** (More > Stats): time played, rings built, problems solved, rescues, expeditions, events answered. Read-only, built from existing state.
+- **Stats page** (gear > Stats): time played, rings built, problems solved, rescues, expeditions, events answered. Read-only, built from existing state.
 
 ## Signals (v0.4.1)
 After a fall you pick one of three twists (each with a catch) and optionally a challenge that pays more Echoes. One free reroll. A save that fell before v0.4.1 gets one late twist pick.
@@ -32,10 +32,10 @@ From ring 5, hold the button on the Deep tab to fall in: start the run over, kee
 Three kit toggles on the trip card. Raw run packs none: +15% risk, and a stranding's first cleared radio log pays twice a listen-in in research.
 
 ## Frame rate
-More > Settings > Frame rate (60 / 120 / 165 / Max), per device, applies while in use.
+Settings (gear) > Frame rate (60 / 120 / 165 / Max), per device, applies while in use.
 
 ## Tutorial (v0.3.9.3)
-Vik's tips show one at a time as things come up (`tutorial.js`). On for new players, off for saves from before it. More > Settings has the toggle, plus How to play and Show all tips again. A new feature should add its own tip there.
+Vik's tips show one at a time as things come up (`tutorial.js`). On for new players, off for saves from before it. Settings (gear) has the toggle, plus How to play and Show all tips again. A new feature should add its own tip there.
 
 ## Updating
 Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `GAME_VERSION` in `engine.js` each release so the phone picks the update up (it shows "Update ready, reload"). Saves are never touched by updates; if the save format changes, extend `migrate()` in `engine.js`.
@@ -63,16 +63,17 @@ Push to `main`. Pages rebuilds in about a minute. Bump `CACHE` in `sw.js` and `G
 - Saves: schema v4 adds `pin` (`null`, `{k:'ring'}`, `{k:'micro',id}` or `{k:'op',id}`) and `set` (haptics, hold, lite, fmt, qty, fold). `migrate()` fills and repairs both; a pin that is no longer doable is dropped.
 
 ## Cloud sync (v0.3.3)
-One save across phone and PC. Optional, off until you set it up in More > Cloud sync. Export/Import still works as before.
+One save across phone and PC. Optional, off until you set it up in Settings (gear) > Cloud sync. Export/Import still works as before.
 - Server: `cloud/worker.js`, a Cloudflare Worker plus one KV namespace (setup steps in `cloud/README.md`). Free plan is plenty.
 - Client: `sync.js` (plain logic, all dependencies injected, tested in node). Your sync code is made on the device; only a SHA-256 hash of it reaches the Worker. The **link code** (Worker address plus sync code) is copied to the other device once.
 - When: on open, at most every 5 minutes while playing (one KV write each), when the app is hidden, when back online, and on Sync now.
-- Conflicts: the device with more total produced (energy + research + supplies + exotic, spending never lowers it) wins; ties go to more station time. The losing save is kept on that device and More shows "Swap to the other save" (swap again to go back). The cloud also keeps the save before the latest push (`GET /v1/save?prev=1`).
-- Safety: a cloud save from a newer game version is never overwritten by an older app; junk saves go through migrate(); the sync code never lives in the game save or in exports; failures are quiet (offline text in More, retries later).
+- Conflicts: the device with more total produced (energy + research + supplies + exotic, spending never lowers it) wins; ties go to more station time. The losing save is kept on that device and Settings shows "Swap to the other save" (swap again to go back). The cloud also keeps the save before the latest push (`GET /v1/save?prev=1`).
+- Safety: a cloud save from a newer game version is never overwritten by an older app; junk saves go through migrate(); the sync code never lives in the game save or in exports; failures are quiet (the uplink dish turns amber, retries later).
 - Tests: `tests/unit_v033.mjs` (Worker with in-memory KV + two simulated devices), `tests/browser_v033.py` (phone and desktop contexts against `tests/dev_worker.mjs`, the real Worker code).
 
 ## Version history
 
+- **0.4.1.1** Clear Deck (HUD layout only, no new features or balance changes, save unchanged): phone tabs Home / Station / Trips / Gear / Deep / Log; settings, sync, stats and How to play behind the header gear; small uplink dish syncs now; wide screens show build on the left, send and discover on the right. Tests: `tests/browser_v0411.py`. Backup of the previous version: branch `backup-v0.4.1`.
 - **0.3.12.2** volume sliders for the Station hum (much louder at the top) and the tune-in notes in More > Settings, this device only; the Diary tab is now "The hole's diary". Tests: `tests/browser_v03122.py`. Backup of the previous version: branch `backup-v0.3.12.1`.
 - **0.3.11** Signs of Life part two: ships fly out gold and come home green, with a ring on launch and docking; more cat moods; disk flares and tidal swells (looks and radio lines only, read from the station clock, no save schema change); a quiet Station hum in More, off by default, this device only (`sound.js`). Tests: `tests/unit_v0311.js`, `tests/browser_v0311.py`. Backup of the previous version: branch `backup-v0.3.10`.
 - **0.3.9.4** light theme ("dawn"): More > Settings > Theme, Dark (default) or Light, stored per device (`eh_theme_v1`). Scene gets a lavender-to-peach sky; the hole stays black. No save schema change.
