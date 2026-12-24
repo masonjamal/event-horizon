@@ -58,7 +58,7 @@ ck('still running after a short absence, progress kept', half.xp.active.length =
 // each experiment unlocks its upgrade and the upgrade works
 const need = { spin: s => { s.bld.lab = 3; }, shadow: s => { s.trips.ring = 1; }, hawk: s => { s.upg.hawking = true; }, tidal: s => { s.orbit = 5; }, pulse: s => { s.flags.firstRescue = true; } };
 const eff = { ergo: s => E.rates(s).energy, ringrelay: s => E.rates(s).research, greenhouse: s => E.rates(s).supplies };
-E.XP_IDS.forEach(id => {
+E.XP_IDS.filter(i => !E.XP[i].once).forEach(id => {
   const s = E.newState(); s.bld.collector = 5; s.bld.lab = 5; s.bld.farm = 5; need[id](s); Object.assign(s.res, { research: 1e5, supplies: 1e4, exotic: 100 });
   const u = E.XP[id].unlock; const had0 = E.upgradeVisible(s, u);
   const st = E.startExperiment(s, id); E.advance(s, E.xpDuration(s, id) + 2, mulberry(5));

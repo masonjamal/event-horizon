@@ -1,4 +1,4 @@
-// v0.3.1 logic: schema v5 migration (real v0.3.0 save), buy x1/x10/Max, tune all, pin, ready check, settings repair, away afford list. Run: node tests/unit_v031.js
+// v0.3.1 logic: schema v6 migration (real v0.3.0 save), buy x1/x10/Max, tune all, pin, ready check, settings repair, away afford list. Run: node tests/unit_v031.js
 const E = require('../engine.js'); const fs = require('fs'); const path = require('path');
 let fails = 0;
 const ck = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x !== undefined ? ' ' + x : '')); if (!c) fails++; };
@@ -11,7 +11,7 @@ const raw = fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.3.0.json')
 const old = JSON.parse(raw);
 ck('fixture really is a v0.3.0 save', old.v === 3 && old.gv === '0.3.0' && !old.set && !('pin' in old) && old.obs.rings === 5 && old.op.active && old.op.solved.nohair);
 const m = E.deserialize(raw);
-ck('v0.3.0 save loads as schema v5, game 0.3.14', !!m && m.v === 5 && m.gv === E.GAME_VERSION && E.VERSION === 5 && E.GAME_VERSION === '0.3.14.1');
+ck('v0.3.0 save loads as schema v6, game 0.3.14', !!m && m.v === 6 && m.gv === E.GAME_VERSION && E.VERSION === 6 && E.GAME_VERSION === '0.4.0');
 const oldSet = () => Object.assign(E.defaultSettings(), { tut: false });   // saves from before the tutorial start with it off
 const had = (n, o) => Object.keys(o).every(k => same(n[k], o[k]));   // v5 adds scrap and lens glass next to the old keys
 ck('resources, totals, buildings, orbit, hull kept', had(m.res, old.res) && had(m.total, old.total) && m.res.scrap === 0 && m.total.lens === 0 && same(m.bld, old.bld) && m.orbit === old.orbit && m.hull === old.hull);
@@ -23,8 +23,8 @@ ck('update note not repeated after save/load', E.deserialize(E.serialize(m)).dia
 ck('a v0.3.1 save does not get a note on a plain reload', E.deserialize(E.serialize(E.deserialize(E.serialize(m)))).diary.length === m.diary.length);
 const away = E.deserialize(raw); away.wall = old.wall; const rep = E.catchUp(away, old.wall + 3 * 3600 * 1000, mulberry(9));
 ck('v0.3.0 save plays 3 h away, running problem finishes, report has an afford list', away.op.solved.area === true && rep.afford && Array.isArray(rep.afford.mods) && isFinite(away.res.energy));
-ck('export/import round trip keeps schema and settings', (() => { const q = E.deserialize(raw); q.set.qty = '10'; q.set.fmt = 'sci'; const b = E.importSave(E.exportSave(q)); return b.v === 5 && b.set.qty === '10' && b.set.fmt === 'sci'; })());
-ck('older saves (v0.1.0, v0.2.0) still load as v5', ['save-v0.1.0.json', 'save-v0.2.0.json'].every(f => { const q = E.deserialize(fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8')); return q && q.v === 5 && q.pin === null && q.set.haptics === true; }));
+ck('export/import round trip keeps schema and settings', (() => { const q = E.deserialize(raw); q.set.qty = '10'; q.set.fmt = 'sci'; const b = E.importSave(E.exportSave(q)); return b.v === 6 && b.set.qty === '10' && b.set.fmt === 'sci'; })());
+ck('older saves (v0.1.0, v0.2.0) still load as v6', ['save-v0.1.0.json', 'save-v0.2.0.json'].every(f => { const q = E.deserialize(fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8')); return q && q.v === 6 && q.pin === null && q.set.haptics === true; }));
 
 // ---------- junk in the new fields is repaired, never crashes ----------
 const j1 = E.deserialize(JSON.stringify(Object.assign({}, old, { set: { haptics: 'yes', hold: 'turbo', lite: 3, fmt: 'hex', qty: '99', fold: 'x' }, pin: { k: 'nope', id: 4 } })));

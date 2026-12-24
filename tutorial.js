@@ -11,6 +11,8 @@
       text: 'A station needs a hand, Command. Press the orange button on that station (Engineering, or the Console view on a phone) for a small bonus. Miss it and nothing happens.' },
     { id: 'stranded', title: 'Someone is stranded', when: function (s) { return s.strand.length > 0; },
       text: 'Go to Trips and send a rescuer. Tune in the radio logs first: it lowers the risk. Nobody is lost for good, they drift home eventually.' },
+    { id: 'fall', title: 'All the way down', when: function (s) { return s.obs.rings >= 5 && !s.meta.runs; },
+      text: 'Five rings is enough to fall in on purpose. The Deep tab shows what you keep, what resets and how many Echoes you would get. No rush: waiting earns more.' },
     { id: 'welcome', title: 'Welcome aboard', when: function () { return true; }, done: function (s) { return s.bld.collector > 0; },
       text: 'I\'m Vik. This station sits next to a black hole and you keep it growing. Start by tapping Scoop plasma on the Station tab for energy.' },
     { id: 'collector', title: 'Let it work for you', when: function (s) { return s.total.energy >= 10; }, done: function (s) { return s.bld.collector > 0; },
@@ -89,7 +91,8 @@
     if (E.wsOpen(s)) g.push(['Stations, power and alerts', 'Six power cells are split between the Reactor, Labs and Garden: each cell above or below two is 10% more or less output. A posted lead adds 5% while home. Neither changes prices or trip pay. Alerts show up mostly while you play; answering pays about a minute of that station, and missing one costs nothing.']);
     if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, radio and crew comfort, and a launch switch that sends every free rail on its last trip.']);
     if (s.flags.xpIntro) g.push(['Experiments', 'Timed projects on the Station tab. Each unlocks a bigger upgrade.']);
-    if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems are permanent progress. Pin one with the star to see how long until you can afford it.']);
+    if (s.obs.rings >= 5 || s.meta.runs) g.push(['Falling in', 'From ring 5, hold the button on the Deep tab to start over with Echoes. Kept: mastery, bonds, relics, places, the hole\u2019s diary, the other log, stats and settings. Reset: resources, modules, rings, Workshop, orbit, experiments and Open Problems. After a fall your first five rings cost half. Everyone has to be home. Cloud sync always keeps the later run.']);
+    if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems stay until you choose to fall in. Pin one with the star to see how long until you can afford it.']);
     return g;
   }
 

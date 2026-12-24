@@ -1,5 +1,5 @@
 /* Event Horizon cloud sync (client). Plain logic with everything injected, so it runs the same in the browser and in node tests.
- * Rules: the device with more total progress wins, the other save is kept on that device (one "Swap" away), a newer game version is never overwritten. */
+ * Rules: the higher run number (falls) wins, then more total progress, the other save is kept on that device (one "Swap" away), a newer game version is never overwritten. */
 (function (root) {
   'use strict';
   var LS = 'eh_sync_v1', OTHER = 'eh_sync_other_v1', MIN_GAP = 5 * 60 * 1000;
@@ -9,6 +9,7 @@
     ['energy', 'research', 'supplies', 'exotic'].forEach(function (k) { x += +t[k] || 0; });
     return isFinite(x) ? x : 0;
   }
+  function run(s) { var n = s && s.meta && +s.meta.runs; return n > 0 ? n : 0; }      // v0.4.0: times fallen in
   function b64(t) { return (typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(t))) : Buffer.from(t, 'utf8').toString('base64')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function unb64(t) {
     t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '=';
@@ -67,7 +68,10 @@
           var rm = r.data;
           if (rm.v > E.VERSION) { setSt('refused', 'The cloud save is from a newer game version. Update this device first.'); return { ok: false, kind: 'refused' }; }
           var rs = E.deserialize(rm.save), ls = score(local), rsc = rs ? score(rs) : -1;
-          var remoteWins = rs && (rsc > ls || (rsc === ls && (rs.clock || 0) > (local.clock || 0)));
+          var cur = env.getState();      // may have changed while we waited (a fall)
+          if (cur !== local) { local = cur; ls = score(local); body.save = E.serialize(local); }
+          // A later run always beats an earlier one, however much the earlier one produced. Progress only decides within a run.
+          var remoteWins = rs && (run(rs) !== run(local) ? run(rs) > run(local) : rsc > ls || (rsc === ls && (rs.clock || 0) > (local.clock || 0)));
           if (remoteWins) {
             stash(body.save, 'this device', ls);
             cfg.rev = rm.rev; cfg.at = env.now(); put(cfg); setSt('ok');
@@ -104,7 +108,13 @@
       },
       linkString: function () { var c = load(); return c ? makeLink(c.url, c.code) : ''; },
       unlink: function () { env.store.del(LS); setSt('idle'); },
-      other: function () { try { return JSON.parse(env.store.get(OTHER) || 'null'); } catch (e) { return null; } },
+      other: function () {                              // never offers a save from before a fall you have since made
+        try {
+          var o = JSON.parse(env.store.get(OTHER) || 'null');
+          if (o && run(JSON.parse(o.save)) < run(env.getState())) return null;
+          return o;
+        } catch (e) { return null; }
+      },
       swap: function () {                                // take the other save; the current one becomes the "other" so it can be swapped back
         var o = this.other(); if (!o) return false;
         var ns = E.deserialize(o.save); if (!ns) return false;
@@ -116,6 +126,6 @@
     };
   }
 
-  var api = { create: create, score: score, makeLink: makeLink, parseLink: parseLink, cleanUrl: cleanUrl, newCode: newCode, hashCode: hashCode, MIN_GAP: MIN_GAP };
+  var api = { create: create, score: score, run: run, makeLink: makeLink, parseLink: parseLink, cleanUrl: cleanUrl, newCode: newCode, hashCode: hashCode, MIN_GAP: MIN_GAP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EHSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);

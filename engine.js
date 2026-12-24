@@ -5,8 +5,8 @@
   'use strict';
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
-  var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.14.1';
+  var VERSION = 6;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.4.0';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -178,8 +178,22 @@
               req: 'rescue1', cost: { research: 1500, exotic: 3 }, dur: 5400, unlock: 'skirtmap',
               result: 'The pulse is not a message. It is a pattern in how light bends right at the edge, and it repeats because something there is orbiting very close. The Faculty drew a map from it. Some of the map is blank on purpose.',
               diary: 'you decoded the knocking. i will say only this: it was not me. i am almost sure.' }
+  ,
+    // v0.4.0: one-off experiments (once). No upgrade and no repeats; the bonus is the experiment itself. They reset when you fall in.
+    resonance: { name: 'Ring Resonance', blurb: 'The rings hum when the disk flares. The Faculty wants to tune them to each other.',
+              req: 'rings3', cost: { research: 20000000 }, dur: 7200, once: true, gain: 'Ring bonuses +15%.',
+              result: 'Struck in the right order, the rings hum one long chord and give back more than any of them did alone.',
+              diary: 'you tuned my hats to each other. they sing now. i did not ask for singing. i am keeping it.' },
+    lattice: { name: 'Lattice Assay', blurb: 'Thirty Workshop levels of scrap, and nobody has checked what it is made of. Vik would like to.',
+              req: 'ws30', cost: { research: 10000000, supplies: 5000 }, dur: 7200, once: true, gain: 'Workshop supply costs -15%.',
+              result: 'Half of it was far better metal than anyone thought. Vik has stopped ordering the other half.',
+              diary: 'you looked closely at the wreckage you bolted to yourselves. it was good wreckage. some of it was once someone\u2019s best work.' },
+    stable: { name: 'Last Stable Orbit', blurb: 'This is as close as a circle can be held. Measure what a signal keeps from here.',
+              req: 'edge', cost: { research: 100000000, exotic: 100 }, dur: 14400, once: true, gain: '+15% Echoes when you fall in.',
+              result: 'At the very last circle, what you send down comes back clearer. The Faculty has written "remember this" on the board.',
+              diary: 'you stood as close as standing goes, and listened. if you come down, i will keep more of you.' }
   };
-  var XP_IDS = ['spin', 'shadow', 'hawk', 'tidal', 'pulse'];
+  var XP_IDS = ['spin', 'shadow', 'hawk', 'tidal', 'pulse', 'resonance', 'lattice', 'stable'];
   // v0.3.9.1: a finished experiment can be run again at higher levels. Each repeat costs more, takes longer and adds a small
   // bonus on top of the upgrade it unlocked. Softcapped: bonus = cap x n / (n + XPL_HALF) for n finished repeats.
   var XPL_HALF = 8, XPL_MAXDUR = 86400;
@@ -381,7 +395,7 @@
       rescues: 0, nextId: 1,
       flags: {}, queue: [], diary: [], log: [], logN: 0, logSeq: 0,   // v0.3.14: ship's log; logSeq keeps log and diary in order
       cats: { pets: 0 },
-      meta: { runs: 0, echoes: [] },    // hooks for prestige (Nix) and echoes later
+      meta: newMeta(),   // v0.4.0 Echoes: everything about falling in
       ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
       xp: { active: [], done: {}, lv: {} },     // Faculty experiments (lv = v0.3.9.1 repeat levels finished)
       sig: { cur: null, next: 0, listen: 0, n: 0 },   // v0.3.9.1 signals on demand
@@ -543,7 +557,7 @@
   function rates(s) {
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
-    var rg = ringMults(s), pa = 1 + perk(s, 'all');
+    var rg = ringMults(s), pa = (1 + perk(s, 'all')) * (1 + ECHO.out.per * (s.meta.shop.out || 0));
     var em = (has(s, 'sails') ? 1.5 : 1) * (has(s, 'hawking') ? 2 : 1) * (has(s, 'penrose') ? 2 : 1) * (has(s, 'ergo') ? 1.75 : 1) * (1 + xpBonus(s, 'spin')) * relicMult(s, 'energy') * rg.energy * (1 + perk(s, 'energy')) * pa;
     var rm = (has(s, 'lens') ? 1.5 : 1) * (has(s, 'ringrelay') ? 2 : 1) * (1 + xpBonus(s, 'shadow')) * relicMult(s, 'research') * rg.research * (1 + perk(s, 'research')) * pa;
     var sm = (has(s, 'farmvault') ? 2 : 1) * (has(s, 'greenhouse') ? 2 : 1) * (1 + xpBonus(s, 'tidal')) * relicMult(s, 'supplies') * rg.supplies * (1 + perk(s, 'supplies')) * pa;
@@ -1428,6 +1442,9 @@
       case 'hawking': return has(s, 'hawking');
       case 'orbit5': return s.orbit >= 5;
       case 'rescue1': return !!s.flags.firstRescue;
+      case 'rings3': return s.obs.rings >= 3;
+      case 'ws30': return s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core >= 30;
+      case 'edge': return s.orbit >= ORBITS.length - 1 && s.obs.rings >= FALL.rings;
     }
     return false;
   }
@@ -1449,13 +1466,14 @@
     var t = xpTier(s, id) - 1;
     return t ? Math.min(XPL_MAXDUR, Math.round(XP[id].dur * 2 * Math.pow(1.5, t - 1))) : XP[id].dur;
   }
-  function xpVisible(s, id) { return !xpRunning(s, id) && (!!s.xp.done[id] || xpReqMet(s, id)); }
+  function xpVisible(s, id) { return !xpRunning(s, id) && !(XP[id].once && s.xp.done[id]) && (!!s.xp.done[id] || xpReqMet(s, id)); }
   function xpCap(s) { return 1 + (s.bld.lab >= 10 ? 1 : 0); }
-  function xpDuration(s, id) { return Math.max(60, Math.round(xpBaseDur(s, id) / (1 + 0.04 * Math.min(12, s.bld.lab) + perk(s, 'timers')))); }
+  function xpDuration(s, id) { return Math.max(60, Math.round(xpBaseDur(s, id) / (1 + 0.04 * Math.min(12, s.bld.lab) + perk(s, 'timers')) * (s.meta.shop.fast ? 1 - ECHO.fast.cut : 1)));  }
   function xpCanStart(s, id) {
     var x = XP[id];
     if (!x) return no('Unknown experiment.');
     if (xpRunning(s, id)) return no('Already running.');
+    if (x.once && s.xp.done[id]) return no('Already done.');
     if (!s.xp.done[id] && !xpReqMet(s, id)) return no('Not available yet.');
     if (s.xp.active.length >= xpCap(s)) return no('The Faculty is already busy.');
     if (!canPay(s, xpCost(s, id))) return no('Not enough resources.');
@@ -1482,7 +1500,7 @@
         continue;
       }
       s.xp.done[a.id] = true;
-      event(s, 'xp_' + a.id, 'The Faculty: ' + x.name, x.result + '\n\nNew idea on the Faculty board: ' + UPGRADES[x.unlock].name + '.');
+      event(s, 'xp_' + a.id, 'The Faculty: ' + x.name, x.result + (x.unlock ? '\n\nNew idea on the Faculty board: ' + UPGRADES[x.unlock].name + '.' : '\n\n' + x.gain));
       diary(s, x.diary);
     }
   }
@@ -1530,10 +1548,11 @@
   function ringKind(i) { return RING.kinds[i % 4]; }
   function ringName(i) { var k = ringKind(i), idx = Math.floor(i / 4); return (RING_NAMES[k][idx] || ('Outer ' + (i + 1))) + ' Ring'; }
   function ringLine(i) { return i < RING_LINES.length ? RING_LINES[i] : RING_LINES_MORE[(i - RING_LINES.length) % RING_LINES_MORE.length]; }
-  function ringCost(i) {
+  function ringCost(i, s) {      // s: after a fall, the first rings are cheaper (you have built them before)
+    var k = s && s.meta && s.meta.runs && i < FALL.rings ? FALL.known : 1;
     var a = Math.min(i, RING.soft), b = Math.max(0, i - RING.soft);
-    return { research: big(Math.ceil(RING.rBase * Math.pow(RING.g1, a) * Math.pow(RING.g2, b))),
-             exotic: big(Math.ceil(RING.xBase * Math.pow(RING.xg1, a) * Math.pow(RING.xg2, b))) };
+    return { research: big(Math.ceil(k * RING.rBase * Math.pow(RING.g1, a) * Math.pow(RING.g2, b))),
+             exotic: big(Math.ceil(k * RING.xBase * Math.pow(RING.xg1, a) * Math.pow(RING.xg2, b))) };
   }
   function softPts(x) { var C = RING.capPts; return x <= C ? x : C * Math.pow(x / C, RING.capExp); }
   function ringPoints(s) {
@@ -1544,20 +1563,21 @@
     }
     return p;
   }
+  function ringPower(s) { return RING.power * (1 + perk(s, 'ringPower')) * (s.xp.done.resonance ? 1.15 : 1); }
   function ringMults(s) {
-    var p = ringPoints(s), pw = RING.power * (1 + perk(s, 'ringPower'));
+    var p = ringPoints(s), pw = ringPower(s);
     return { energy: 1 + pw * softPts(p.energy), research: 1 + pw * softPts(p.research), supplies: 1 + pw * softPts(p.supplies) };
   }
   function microMax(s) { return RING.microMax + perk(s, 'microMax'); }
   function microCost(s, i) {
-    var L = s.obs.lv[i] || 0, rc = ringCost(i), m = Math.max(0.2, 1 + perk(s, 'microCost'));
+    var L = s.obs.lv[i] || 0, rc = ringCost(i, s), m = Math.max(0.2, 1 + perk(s, 'microCost'));
     var r = big(Math.ceil(rc.research * RING.microBase * Math.pow(RING.microGrow, L) * m));
     return { research: r, energy: big(Math.ceil(r * RING.microEnergy)) };
   }
   function deepOpen(s) { return !!s.flags.deep; }
   function buildRing(s) {
     if (!deepOpen(s)) return no('Not available yet.');
-    var i = s.obs.rings, c = ringCost(i);
+    var i = s.obs.rings, c = ringCost(i, s);
     if (!canPay(s, c)) return no('Not enough resources.');
     pay(s, c); s.obs.rings++; s.obs.lv[i] = 0;
     if (s.pin && s.pin.k === 'ring') s.pin = null;
@@ -1596,7 +1616,7 @@
   }
   function deepReady(s) {     // something on the Deep tab is affordable right now (drives the quiet dot)
     if (!deepOpen(s)) return false;
-    if (canPay(s, ringCost(s.obs.rings))) return true;
+    if (canPay(s, ringCost(s.obs.rings, s))) return true;
     var mm = microMax(s), i;
     for (i = 0; i < s.obs.rings; i++) if ((s.obs.lv[i] || 0) < mm && canPay(s, microCost(s, i))) return true;
     if (!s.op.active) { var ids = OP_IDS.concat(['frontier']); for (i = 0; i < ids.length; i++) if (opCanStart(s, ids[i]).ok) return true; }
@@ -1632,7 +1652,7 @@
     var oc = orbitCost(s); o.orbit = !!oc && canPay(s, oc);
     XP_IDS.forEach(function (id) { if (xpVisible(s, id) && xpCanStart(s, id).ok) o.experiments++; });
     if (deepOpen(s)) {
-      o.ring = canPay(s, ringCost(s.obs.rings));
+      o.ring = canPay(s, ringCost(s.obs.rings, s));
       o.tunes = tuneAll(s, true).n;
       OP_IDS.concat(['frontier']).forEach(function (id) { if (opCanStart(s, id).ok) o.problems.push(id === 'frontier' ? 'A new question' : OP[id].name); });
     }
@@ -1693,7 +1713,7 @@
 
   function perk(s, key) {
     var t = 0, id, n;
-    for (id in OP) if (s.op.solved[id] && OP[id].fx[key]) t += OP[id].fx[key];
+    for (id in OP) if ((s.op.solved[id] || s.meta.carry === id) && OP[id].fx[key]) t += OP[id].fx[key];      // carry = the one answer kept through a fall
     n = s.op.frontier;
     if (key === 'ringPower' && n > 0) t += FRONTIER.per * (n <= FRONTIER.cap ? n : FRONTIER.cap * Math.pow(n / FRONTIER.cap, 0.5));
     return t;
@@ -1757,6 +1777,98 @@
     diary(s, 'The Faculty solved ' + OP[a.id].name + '. ' + OP[a.id].line, true, 'faculty');
   }
 
+  // ---------- v0.4.0 Echoes: fall in, start over, come back stronger ----------
+  // A fall keeps what you learned and who you know (mastery, bonds, relics, places, the hole's diary, the other log, stats, settings)
+  // and resets what you built. meta.runs counts falls; cloud sync puts the higher number first, so an old save never comes back over a new one.
+  var FALL = { rings: 5, perRing: 1, perProblem: 2, wsPer: 10, matPer: 100, matMax: 3, edge: 0.15, logs: 3, known: 0.5 };
+  var ECHO = {
+    out:  { name: 'Louder Signal',     text: '+10% all output. Buy as often as you like.', base: 3, step: 2, max: 99, per: 0.1 },
+    mods: { name: 'Packed Crates',     text: 'Every run starts with 10 of each module (20, then 30).', base: 3, step: 2, max: 3, per: 10 },
+    fast: { name: 'Practiced Faculty', text: 'Experiments run 25% faster.', base: 4, step: 0, max: 1, cut: 0.25 },
+    rail: { name: 'Second Rail',       text: 'Every run starts with the second launch rail.', base: 6, step: 0, max: 1 },
+    part: { name: 'Lucky Bolt',        text: 'Keep one Workshop part when you fall in.', base: 6, step: 0, max: 1 },
+    perk: { name: 'Remembered Answer', text: 'Keep one solved Open Problem\u2019s bonus when you fall in.', base: 8, step: 0, max: 1 }
+  };
+  var ECHO_IDS = ['out', 'mods', 'fast', 'rail', 'part', 'perk'];
+  function newMeta() { return { runs: 0, bank: 0, earned: 0, shop: {}, keep: null, pick: null, carry: null, logs: [] }; }
+  function echoCost(s, id) { var e = ECHO[id], n = s.meta.shop[id] || 0; return n >= e.max ? null : e.base + e.step * n; }
+  function applyShop(s) {        // the parts of the shop that are things you have (the rest are read where they apply)
+    var sh = s.meta.shop;
+    if (sh.mods) BUILDING_IDS.forEach(function (id) { s.bld[id] = Math.max(s.bld[id], ECHO.mods.per * sh.mods); });
+    if (sh.rail) s.upg.bay2 = true;
+  }
+  function buyEcho(s, id) {
+    if (!ECHO[id] || !s.meta.runs) return no('Not available yet.');
+    var c = echoCost(s, id);
+    if (c === null) return no('Already yours.');
+    if (s.meta.bank < c) return no('Not enough Echoes.');
+    s.meta.bank -= c; s.meta.shop[id] = (s.meta.shop[id] || 0) + 1;
+    applyShop(s);
+    return ok(ECHO[id].name + ' bought.');
+  }
+  function fallShows(s) { return s.meta.runs > 0 || s.obs.rings >= FALL.rings; }
+  function fallWhy(s) {          // '' = you can fall now
+    if (s.obs.rings < FALL.rings) return 'Build ring ' + FALL.rings + ' first.';
+    if (s.expeds.length || s.strand.length || CREW_IDS.some(function (id) { return !crewHome(s, id); })) return 'Everyone has to be home first.';
+    return '';
+  }
+  function echoGain(s) {
+    var g = { rings: s.obs.rings * FALL.perRing, problems: (opSolvedCount(s) + s.op.frontier) * FALL.perProblem,
+              workshop: Math.floor((s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core) / FALL.wsPer),
+              materials: Math.min(FALL.matMax, Math.floor((s.res.scrap + s.res.lens) / FALL.matPer)) };
+    var base = g.rings + g.problems + g.workshop + g.materials;
+    g.edge = s.xp.done.stable ? Math.round(base * FALL.edge) : 0;
+    g.total = base + g.edge;
+    return g;
+  }
+  function keptPart(s) {         // the chosen part, or the strongest one
+    var p = s.ws.parts, i = s.meta.keep, best = 0, k;
+    if (!p.length) return -1;
+    if (i !== null && p[i]) return i;
+    for (k = 1; k < p.length; k++) if (p[k].v >= p[best].v) best = k;
+    return best;
+  }
+  function carryOptions(s) { return OP_IDS.filter(function (id) { return s.op.solved[id] || s.meta.carry === id; }); }
+  function carryPick(s) {
+    var o = carryOptions(s);
+    return o.indexOf(s.meta.pick) >= 0 ? s.meta.pick : o.indexOf(s.meta.carry) >= 0 ? s.meta.carry : o[0] || null;
+  }
+  function pickKeep(s, i) { if (!s.ws.parts[i]) return no('No such part.'); s.meta.keep = i; return ok(); }
+  function pickCarry(s, id) { if (carryOptions(s).indexOf(id) < 0) return no('Not solved.'); s.meta.pick = id; return ok(); }
+  // Returns a NEW state; the old one is not touched.
+  function fallIn(old) {
+    var why = fallWhy(old);
+    if (why) return no(why);
+    var s = JSON.parse(JSON.stringify(old)), n = newState(), m = s.meta, gainE = echoGain(s).total, i;
+    ['clock', 'wall', 'created', 'rescues', 'nextId', 'logSeq', 'logN', 'relics', 'mast', 'trips', 'flags', 'diary', 'words', 'cats', 'set', 'tut', 'bayBuilt'].forEach(function (k) { n[k] = s[k]; });
+    CREW_IDS.forEach(function (id) { var c = s.crew[id]; n.crew[id] = { status: 'ready', fatigue: 0, trips: c.trips, bond: c.bond, lines: c.lines }; });
+    ['count', 'missed', 'tally', 'picks', 'last'].forEach(function (k) { n.ev[k] = s.ev[k]; });
+    if (s.op.streak) n.op.streak = s.op.streak;
+    n.sig.n = s.sig.n; n.con.used = s.con.used; n.auto.reserve = s.auto.reserve;
+    var part = m.shop.part ? keptPart(s) : -1, carry = m.shop.perk ? carryPick(s) : null;
+    if (part >= 0) n.ws.parts = [s.ws.parts[part]];
+    n.meta = { runs: m.runs + 1, bank: m.bank + gainE, earned: m.earned + gainE, shop: m.shop, keep: null, pick: null, carry: carry,
+      logs: m.logs.concat(s.log.length ? [{ run: m.runs + 1, log: s.log }] : []).slice(-FALL.logs) };
+    applyShop(n);
+    ['welcome', 'collector', 'lab', 'farm', 'faculty', 'orbit', 'signal'].forEach(function (id) { n.tut.seen[id] = true; });      // you know the start
+    i = n.meta.runs;
+    slog(n, 'ring', 'The station came back. Fall ' + i + '. ' + gainE + ' Echoes kept.');
+    diary(n, i === 1 ? 'you fell in. all the way. i have never given anything back before. i gave you back.' : 'you fell again. you knew the way. i kept the parts that were you.', true);
+    return { ok: true, msg: '', state: n, echoes: gainE };
+  }
+  function migrateMeta(s) {
+    var m = s.meta && typeof s.meta === 'object' ? s.meta : {}, out = newMeta();
+    function num(v) { return v > 0 && isFinite(v) ? Math.floor(v) : 0; }
+    out.runs = num(m.runs); out.bank = num(m.bank); out.earned = num(m.earned);
+    ECHO_IDS.forEach(function (id) { var v = Math.min(ECHO[id].max, num(m.shop && m.shop[id])); if (v) out.shop[id] = v; });
+    out.keep = m.keep >= 0 && m.keep % 1 === 0 ? m.keep : null;
+    out.pick = OP[m.pick] ? m.pick : null; out.carry = OP[m.carry] ? m.carry : null;
+    out.logs = (Array.isArray(m.logs) ? m.logs : []).filter(function (x) { return x && Array.isArray(x.log); }).slice(-FALL.logs).map(function (x) {
+      return { run: num(x.run), log: x.log.filter(function (d) { return d && typeof d.text === 'string' && isFinite(d.t); }).slice(-250) };
+    });
+    s.meta = out;
+  }
+
   // ---------- v0.3.8: Workshop actions ----------
   function wsOpen(s) { return s.trips.debris >= 1 || s.trips.ring >= 1 || s.ws.lv.scoop + s.ws.lv.lens + s.ws.lv.core > 0; }
   function wsLineOpen(s, line) { return line === 'scoop' ? wsOpen(s) : line === 'lens' ? s.trips.debris >= 1 || s.ws.lv.lens > 0 : s.trips.ring >= 1 || s.ws.lv.core > 0; }
@@ -1764,6 +1876,7 @@
     var w = WS[line], L = s.ws.lv[line] || 0, a = Math.min(L, WS_SOFT), b = Math.max(0, L - WS_SOFT), c = {};
     c[w.mat] = big(Math.ceil(w.m0 * Math.pow(w.mg, a) * Math.pow(1.12, b)));
     c.supplies = minutesOf(s, 'supplies', w.mins, big(Math.ceil(w.s0 * Math.pow(w.sg, a) * Math.pow(1.2, b))));
+    if (s.xp.done.lattice) c.supplies = Math.ceil(c.supplies * 0.85);
     return c;
   }
   function rollOffer(rng) {       // 3 different parts, at least one with no catch
@@ -1916,7 +2029,7 @@
     if (s.ws.offer) return a('Flux', 'A Workshop part is waiting. Pick one.', 'ws');
     if (s.sig.cur) return a('Nix', 'A signal is waiting. Tune it in.', 'trips');
     for (i = 0; i < WS_IDS.length; i++) if (wsCanBuy(s, WS_IDS[i]).ok) return a('Flux', 'You can level up the ' + WS[WS_IDS[i]].name + ' in the Workshop.', 'ws');
-    if (s.flags.deep && canPay(s, ringCost(s.obs.rings))) return a('Faculty', 'The next ring is affordable.', 'deep');
+    if (s.flags.deep && canPay(s, ringCost(s.obs.rings, s))) return a('Faculty', 'The next ring is affordable.', 'deep');
     if (s.flags.deep && !s.op.active) { var ids = OP_IDS.concat(['frontier']); for (i = 0; i < ids.length; i++) if (opCanStart(s, ids[i]).ok) return a('Faculty', 'The Faculty is free. Start an Open Problem.', 'deep'); }
     for (i = 0; i < UPGRADE_IDS.length; i++) { id = UPGRADE_IDS[i]; if (upgradeVisible(s, id) && canPay(s, UPGRADES[id].cost)) return a('Faculty', 'You can buy ' + UPGRADES[id].name + '.', 'mods'); }
     for (i = 0; i < XP_IDS.length; i++) if (xpCanStart(s, XP_IDS[i]).ok) return a('Faculty', 'An experiment can start: ' + XP[XP_IDS[i]].name + '.', 'mods');
@@ -2194,6 +2307,7 @@
     migrateSig(s);
     migrateCon(s);
     migrateStations(s);
+    migrateMeta(s);
     var om = o.mast && typeof o.mast === 'object' ? o.mast : null, mast = {};
     DEST_IDS.forEach(function (id) {      // v0.3.12.1: an older save is credited its past trips, up to the first level
       var v = Math.floor(Number(om ? om[id] : Math.min(LONG.need[1], (s.trips && s.trips[id]) || 0)));
@@ -2242,6 +2356,7 @@
   }
 
   var API = {
+    FALL: FALL, ECHO: ECHO, ECHO_IDS: ECHO_IDS, echoCost: echoCost, buyEcho: buyEcho, fallShows: fallShows, fallWhy: fallWhy, echoGain: echoGain, fallIn: fallIn, keptPart: keptPart, carryOptions: carryOptions, carryPick: carryPick, pickKeep: pickKeep, pickCarry: pickCarry, ringPower: ringPower,
     PW: PW, POST: POST, STATIONS: STATIONS, STATION_IDS: STATION_IDS, ALERT: ALERT, pwMult: pwMult, posted: posted, stationMult: stationMult, movePower: movePower, evenPower: evenPower, postLead: postLead, touch: touch, alertPay: alertPay, answerAlert: answerAlert,
     BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatQueue: beatQueue, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,
     LONG: LONG, destLevel: destLevel, orbitTime: orbitTime, tripDur: tripDur, payK: payK, tripExtra: tripExtra, tripCost: tripCost, beatTimes: beatTimes,

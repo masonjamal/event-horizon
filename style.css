@@ -502,3 +502,14 @@ body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: 
   #tip, body.hastip #tip { left: calc(var(--rail) + var(--lw) + 18px); right: 8px; bottom: calc(6px + var(--safe-b)); margin: 0; max-height: 60vh; }
   #toast, body.hastip #toast { left: calc(var(--rail) + var(--lw) / 2 + 8px); bottom: calc(96px + var(--safe-b)); }
 }
+
+/* v0.4.0 Echoes: hold to fall in, and the fall itself */
+.fallbtn { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.fallbtn i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(0, 0, 0, .28); }
+.fallbtn span { position: relative; }
+.fallbtn.holding i { width: 100%; transition: width 1.6s linear; }
+#fallfx { position: absolute; inset: 0; z-index: 30; background: #05030c; cursor: pointer; overflow: hidden; }
+#fallfx canvas { width: 100%; height: 100%; display: block; }
+#fallfx div { position: absolute; left: 12px; right: 12px; bottom: 12%; text-align: center; color: #e8f4ff; font-weight: 600; text-shadow: 0 1px 6px #000; }
+#fallfx.still canvas { display: none; }
+#fallfx.still div { top: 50%; bottom: auto; transform: translateY(-50%); }

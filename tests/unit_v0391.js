@@ -11,7 +11,7 @@ ck('repeat is offered, costs more and takes longer', E.xpVisible(s, 'spin') && d
 ck('repeat finishes as level 2, quietly (no popup)', run(s, 'spin') && E.xpLv(s, 'spin') === 1 && s.queue.length === queued && /level 2/.test(s.diary[s.diary.length - 1].text));
 ck('repeat adds a small energy bonus', E.rates(s).energy > e0 * 1.05 && E.rates(s).energy < e0 * 1.06);
 ck('next level costs and takes more again', E.xpCost(s, 'spin').research > c1 && E.xpBaseDur(s, 'spin') > d1);
-for (const id of E.XP_IDS) { let last = 0, step = 1e9, soft = true; for (let n = 1; n <= 200; n++) { const b = E.xpBonusAt(id, n), d = b - last; if (!(d > 0 && d < step && b < E.XPL[id].cap)) soft = false; step = d; last = b; } ck(id + ' bonus is softcapped', soft); }
+for (const id of E.XP_IDS.filter(i => !E.XP[i].once)) { let last = 0, step = 1e9, soft = true; for (let n = 1; n <= 200; n++) { const b = E.xpBonusAt(id, n), d = b - last; if (!(d > 0 && d < step && b < E.XPL[id].cap)) soft = false; step = d; last = b; } ck(id + ' bonus is softcapped', soft); }
 s.xp.done.spin = true; s.xp.lv.spin = 500; ck('high level: finite price, at most a day', isFinite(E.xpCost(s, 'spin').research) && E.xpBaseDur(s, 'spin') === 86400);
 s = rich(); run(s, 'hawk'); const dr = E.rates(s).drain; s.xp.lv.hawk = 4; ck('Hawking repeats cut hull stress', E.rates(s).drain < dr || dr === 0);
 s = rich(); s.xp.done.pulse = true; const a = E.tripLoot(s, 'skirt', 'rook', {}); s.xp.lv.pulse = 8; const b = E.tripLoot(s, 'skirt', 'rook', {});

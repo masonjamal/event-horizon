@@ -12,11 +12,11 @@ const raw = fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.2.0.json')
 const old = JSON.parse(raw);
 ck('fixture really is a v0.2.0 save', old.v === 2 && old.gv === '0.2.0' && !old.obs && !old.op && old.ev.count > 0);
 const m = E.deserialize(raw);
-ck('v0.2.0 save loads as schema v5', !!m && m.v === 5 && m.gv === E.GAME_VERSION);
+ck('v0.2.0 save loads as schema v5', !!m && m.v === 6 && m.gv === E.GAME_VERSION);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const had = (n, o) => Object.keys(o).every(k => same(n[k], o[k]));   // v5 adds scrap and lens glass next to the old keys
 ck('resources, totals, buildings, upgrades kept', had(m.res, old.res) && had(m.total, old.total) && m.res.scrap === 0 && m.total.lens === 0 && same(m.bld, old.bld) && same(m.upg, old.upg));
-ck('orbit, hull, relics, rescues, trips, crew, cats, meta kept', m.orbit === old.orbit && m.hull === old.hull && same(m.relics, old.relics) && m.rescues === old.rescues && same(m.trips, old.trips) && same(m.crew, old.crew) && same(m.cats, old.cats) && same(m.meta, old.meta));
+ck('orbit, hull, relics, rescues, trips, crew, cats, meta kept', m.orbit === old.orbit && m.hull === old.hull && same(m.relics, old.relics) && m.rescues === old.rescues && same(m.trips, old.trips) && same(m.crew, old.crew) && same(m.cats, old.cats) && m.meta.runs === 0 && m.meta.bank === 0);
 ck('events (tally, picks, count) and finished experiments kept', same(m.ev.tally, old.ev.tally) && same(m.ev.picks, old.ev.picks) && m.ev.count === old.ev.count && same(m.xp.done, old.xp.done));
 ck('old diary kept (the full 250-line diary drops only its oldest line), plus one quiet update note', (old.diary.length >= 250 ? old.diary.slice(1) : old.diary).every((d, i) => m.diary[i].text === d.text) && m.diary.filter(d => /updated to 0\.3\.0/.test(d.text)).length === 1);
 ck('no popup queued for the update', m.queue.length === old.queue.length);
@@ -26,9 +26,9 @@ ck('save has exactly the expected top-level fields (only obs, op, pin, ws, oc, a
 const half = E.deserialize(raw); half.wall = old.wall; E.catchUp(half, old.wall + 3 * 3600 * 1000, mulberry(5));
 ck('migrated save plays 3 h away cleanly, no event fires while away', finiteOK(half) && half.ev.pending === null && half.ev.count === old.ev.count);
 ck('Deep tab unlocks on its own for this save, with one quiet diary note', half.flags.deep === true && half.diary.filter(d => d.n && /found a Deep tab/.test(d.text)).length === 1);
-ck('export/import round trip keeps schema', E.importSave(E.exportSave(m)).v === 5 && E.importSave(E.exportSave(m)).bld.farm === old.bld.farm);
+ck('export/import round trip keeps schema', E.importSave(E.exportSave(m)).v === 6 && E.importSave(E.exportSave(m)).bld.farm === old.bld.farm);
 const m1 = E.deserialize(fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.1.0.json'), 'utf8'));
-ck('a v0.1.0 save still loads (two versions behind)', m1 && m1.v === 5 && m1.obs.rings === 0 && m1.xp.active.length === 0);
+ck('a v0.1.0 save still loads (two versions behind)', m1 && m1.v === 6 && m1.obs.rings === 0 && m1.xp.active.length === 0);
 
 // ---------- damaged new sections are repaired, never crash ----------
 const dmg = E.deserialize(JSON.stringify(Object.assign({}, old, { obs: { rings: 'x', lv: 'no' }, op: { solved: { bekenstein: true, page: true, bogus: true, nohair: true }, active: { id: 'bogus', start: 1, end: 2 }, frontier: -4 } })));

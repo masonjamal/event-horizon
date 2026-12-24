@@ -40,7 +40,7 @@ s = fresh(); s.auto.plans[0] = { dest: 'skirt', lead: 'pip', gear: {} }; s.trips
 ck('never auto-launches the first Skirt trip', s.expeds.length === 0 && s.auto.on);
 s = fresh(); E.launch(s, 'debris', 'pip', {}); run(s, 30); E.setAuto(s, true);
 s.wall = 1000; E.catchUp(s, 1000 + 3600e3, rng); ck('nothing launches while the game is closed', s.expeds.length === 0 && s.auto.on);
-const rt = E.deserialize(E.serialize(s)); ck('survives save/load', rt.auto.on && rt.auto.plans[0].lead === 'pip' && rt.v === 5);
+const rt = E.deserialize(E.serialize(s)); ck('survives save/load', rt.auto.on && rt.auto.plans[0].lead === 'pip' && rt.v === 6);
 const junk = JSON.parse(E.serialize(s)); junk.auto = { on: true, plan: { dest: 'nowhere', lead: 'pip' }, reserve: 'zzz' };
 const j = E.migrate(junk); ck('junk ends up off', !j.auto.on && !j.auto.plans.some(Boolean) && j.auto.reserve === 'safe');
 const old = JSON.parse(E.serialize(s)); delete old.auto; ck('older save loads with it off', E.migrate(old).auto.on === false);

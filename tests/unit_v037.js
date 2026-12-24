@@ -22,6 +22,6 @@ ck('per-module rate for the card includes the milestone', Math.abs(EH.moduleRate
 ck('per-module rate works with none owned', EH.moduleRate(EH.newState(), 'lab') > 0);
 // no save change
 const sv = JSON.parse(JSON.stringify(EH.newState()));
-ck('save milestones add no save field (v5, no milestone field)', sv.v === 5 && !('ms' in sv) && !('milestones' in sv), Object.keys(sv));
-ck('GAME_VERSION current', EH.GAME_VERSION === '0.3.14.1');
+ck('save milestones add no save field (v5, no milestone field)', sv.v === 6 && !('ms' in sv) && !('milestones' in sv), Object.keys(sv));
+ck('GAME_VERSION current', EH.GAME_VERSION === '0.4.0');
 process.exit(bad ? 1 : 0);

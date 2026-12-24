@@ -1,4 +1,4 @@
-// v0.3.8: trip materials, Workshop (levels, parts, softcaps), run kits, Overclock, Strangelets names, schema v5. Run: node tests/unit_v038.js
+// v0.3.8: trip materials, Workshop (levels, parts, softcaps), run kits, Overclock, Strangelets names, schema v6. Run: node tests/unit_v038.js
 const E = require('../engine.js'); const fs = require('fs'), path = require('path'); let bad = 0;
 const ck = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + JSON.stringify(x))); if (!c) bad++; };
 const near = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b));
@@ -73,7 +73,7 @@ const words = JSON.stringify([E.UPGRADES, E.GEAR, Object.values(E.OP).map(x => x
 ck('no "exotic" left in shown text', !/exotic/i.test(words), words.match(/.{30}exotic.{10}/i));
 const old = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'save-v0.3.0.json'), 'utf8'));
 const g = E.migrate(old);
-ck('old save loads as v5 with empty workshop', g.v === 5 && g.ws.parts.length === 0 && g.res.scrap === 0 && g.oc.sys === null && g.res.exotic === old.res.exotic);
+ck('old save loads as v6 with empty workshop', g.v === 6 && g.ws.parts.length === 0 && g.res.scrap === 0 && g.oc.sys === null && g.res.exotic === old.res.exotic);
 const v4 = E.newState(); v4.v = 4; v4.gv = '0.3.7.1'; v4.clock = 500; delete v4.ws; delete v4.oc; delete v4.res.scrap; delete v4.res.lens;
 const g4 = E.migrate(JSON.parse(JSON.stringify(v4)));
 ck('v0.3.7.1 save: one quiet note, no popup', g4.diary.filter(d => /0\.3\.8/.test(d.text)).length === 1 && g4.queue.length === 0 && g4.res.lens === 0);

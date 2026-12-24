@@ -51,7 +51,7 @@ s = double(); const old = JSON.parse(E.serialize(s)); old.auto = { on: true, pla
 let m = E.migrate(old);
 ck('v0.3.8.4 plan becomes rail 1, settings kept', plans(m) === 'flux>ring' && m.auto.on && m.auto.reserve === 'high', m.auto);
 ck('trips in flight get rails, the planned one on rail 1', out(m) === '0:flux,1:pip', out(m));
-m = E.deserialize(E.serialize(double())); ck('two plans survive save/load', plans(m) === 'pip>debris,flux>ring' && out(m) === '0:pip,1:flux' && m.v === 5);
+m = E.deserialize(E.serialize(double())); ck('two plans survive save/load', plans(m) === 'pip>debris,flux>ring' && out(m) === '0:pip,1:flux' && m.v === 6);
 const junk = JSON.parse(E.serialize(double())); junk.auto = { on: true, plans: [null, { dest: 'x', lead: 'pip' }, { dest: 'debris', lead: 'pip' }] };
 m = E.migrate(junk); ck('junk and extra rails end up off', !m.auto.on && !E.hasPlan(m), m.auto);
 console.log('FAILS', fails); process.exit(fails ? 1 : 0);

@@ -3,8 +3,10 @@
 const EH = require('../engine.js');
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const DAYS = +(process.argv[2] || 30), SCALE = +(process.argv[3] || 1), POLICY = process.argv[4] || 'mixed';
-const rng = mulberry(+(process.env.SEED || 7)), s = EH.newState();
+const rng = mulberry(+(process.env.SEED || 7)); let s = EH.newState();
 if (process.env.TUNE) Object.assign(EH.LONG, JSON.parse(process.env.TUNE));
+if (process.env.ECHO) for (const [k, v] of Object.entries(JSON.parse(process.env.ECHO))) Object.assign(EH.ECHO[k], v);
+if (process.env.KNOWN) EH.FALL.known = +process.env.KNOWN;
 const WORKSHOP = process.env.WS !== '0';      // WS=0 gives the old bot (no Workshop, no Overclock)
 const SESSIONS = [15 * 60 * SCALE, 45 * 60 * SCALE];            // live seconds per session
 const GAPS = [8 * 3600, 15 * 3600];                              // away seconds (the second one is capped at 12 h)
@@ -43,7 +45,7 @@ function botSecond(sec) {
   workshop();
   deep();
 }
-let alerts = 0;
+let alerts = 0, fellAt = 0;
 function active() {
   EH.touch(s); if (s.al.cur && EH.answerAlert(s).ok) alerts++;
   if (s.clock % 60 === 0) {
@@ -72,7 +74,7 @@ function deep() {
     if (!s.op.active && EH.opStatus(s, 'frontier') === 'open') EH.startProblem(s, 'frontier');
   }
   if (POLICY === 'saver') return;
-  const nextR = EH.ringCost(s.obs.rings).research, lim = POLICY === 'eager' ? 1 : 0.08;
+  const nextR = EH.ringCost(s.obs.rings, s).research, lim = POLICY === 'eager' ? 1 : 0.08;
   let best = -1, bc = Infinity;
   for (let i = 0; i < s.obs.rings; i++) { if ((s.obs.lv[i] || 0) >= EH.microMax(s)) continue; const c = EH.microCost(s, i); if (c.research < bc) { bc = c.research; best = i; } }
   while (best >= 0 && bc <= nextR * lim && EH.buyMicro(s, best).ok) {
@@ -90,13 +92,20 @@ for (let day = 1; day <= DAYS; day++) {
     EH.advance(s, Math.min(GAPS[k], 12 * 3600), rng, { offline: true }); s.queue.length = 0;
   }
   deep();
+  if (process.env.FALL && !s.meta.runs && s.obs.rings >= 5 && !EH.fallWhy(s)) {      // v0.4.0: FALL=1 falls once at ring 5 and shops
+    const g = EH.echoGain(s).total, first = milestones.ring5, at = s.clock / 86400; s = EH.fallIn(s).state;
+    for (const id of ['mods', 'rail', 'out', 'fast', 'out', 'mods', 'perk', 'part', 'out', 'out']) EH.buyEcho(s, id);
+    console.log('FELL', JSON.stringify({ day: +at.toFixed(2), ring5: +first.toFixed(2), echoes: g, shop: s.meta.shop, left: s.meta.bank }));
+    for (const k in milestones) delete milestones[k]; fellAt = at;
+  }
   if (day <= 14 || day % 5 === 0) {
-    const r = EH.rates(s), nr = EH.ringCost(s.obs.rings); let nm = Infinity; for (let i = 0; i < s.obs.rings; i++) if ((s.obs.lv[i] || 0) < EH.microMax(s)) nm = Math.min(nm, EH.microCost(s, i).research);
+    const r = EH.rates(s), nr = EH.ringCost(s.obs.rings, s); let nm = Infinity; for (let i = 0; i < s.obs.rings; i++) if ((s.obs.lv[i] || 0) < EH.microMax(s)) nm = Math.min(nm, EH.microCost(s, i).research);
     console.log(String(day).padStart(3), String(s.obs.rings).padStart(5), String(s.obs.lv.reduce((a, b) => a + b, 0)).padStart(5), String(EH.opSolvedCount(s)).padStart(5), String(s.op.frontier).padStart(5), fmt(r.research).padStart(8), fmt(r.energy).padStart(9), fmt(s.total.exotic).padStart(6), fmt(s.res.research).padStart(10), (fmt(nr.research) + ',' + nr.exotic).padStart(18), fmt(nm).padStart(10), ' X=' + fmt(s.res.exotic));
   }
 }
 if (process.env.ACT) console.log('alerts answered', alerts);
 console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k, v]) => [k, +v.toFixed(2)]))));
+if (fellAt && milestones.ring5) console.log('run two ring 5 after', (milestones.ring5 - fellAt).toFixed(2), 'days');
 if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
   let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
   ck('first ring takes days (day 2.5 to 7; v0.3.7 milestone doublings make the first days faster)', milestones.ring1 >= 2.5 && milestones.ring1 <= 7);

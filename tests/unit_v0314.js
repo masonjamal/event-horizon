@@ -34,5 +34,5 @@ ck('an older save keeps its diary and starts an empty log', m.log.length === 0 &
 var bad = E.newState(); bad.log = [null, { t: 1 }, { t: 2, text: 'ok', say: ['nobody', 'x'] }]; bad.logSeq = 'junk';
 var b = E.deserialize(E.serialize(bad));
 ck('junk repaired', b.log.length === 1 && !b.log[0].say && b.logSeq === 0, b.log);
-ck('version', E.GAME_VERSION === '0.3.14.1');
+ck('version', E.GAME_VERSION === '0.4.0');
 console.log('FAILS ' + fails); process.exit(fails ? 1 : 0);
