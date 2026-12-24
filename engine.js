@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.12.2';
+  var GAME_VERSION = '0.3.12.3';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -849,6 +849,15 @@
     return -1;
   }
   function beatsWaiting(s) { return s.expeds.some(function (e) { return beatOpen(s, e) >= 0; }); }
+  function beatQueue(s) {      // v0.3.12.3: one card at a time across all rails. { id: the trip whose open card has waited longest, more: other cards due }
+    var front = null, at = 0, due = 0;
+    s.expeds.forEach(function (e) {
+      var i = beatOpen(s, e); if (i < 0) return;
+      e.beats.forEach(function (b) { if (!b.done && s.clock >= b.at) due++; });
+      if (front === null || e.beats[i].at < at || (e.beats[i].at === at && e.id < front)) { front = e.id; at = e.beats[i].at; }
+    });
+    return { id: front, more: Math.max(0, due - 1) };
+  }
   function beatSeq(e, i) { return decodeSeq(null, e.beats[i].seed % 100000 + 1, e.dest === 'skirt' ? 2 : 0); }
   function beatCost(s) { return { supplies: minutesOf(s, 'supplies', BEAT.spendMins, BEAT.spendMin) }; }
   function beatMult(e) { var m = 1; (e.beats || []).forEach(function (b) { if (b.done && isFinite(b.d)) m += b.d; }); return clamp(m, BEAT.lo, BEAT.hi); }
@@ -2116,7 +2125,7 @@
   }
 
   var API = {
-    BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,
+    BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatQueue: beatQueue, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,
     LONG: LONG, destLevel: destLevel, orbitTime: orbitTime, tripDur: tripDur, payK: payK, tripExtra: tripExtra, tripCost: tripCost, beatTimes: beatTimes,
     CON: CON, repairCost: repairCost, handRepair: handRepair, vent: vent, setSwitch: setSwitch, ping: ping, dialSpot: dialSpot, dialStrength: dialStrength, dialLocked: dialLocked, dialLock: dialLock, advise: advise,
     VERSION: VERSION, GAME_VERSION: GAME_VERSION, OFFLINE_CAP: OFFLINE_CAP, DILATION_RATIO: DILATION_RATIO,

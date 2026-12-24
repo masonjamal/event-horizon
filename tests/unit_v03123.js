@@ -1,0 +1,20 @@
+// v0.3.12.3: one trip card at a time across rails; Repeat trips get none.
+const E = require('../engine.js');
+let fails = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) fails++; };
+const s = E.newState();
+s.bayBuilt = true; s.flags.signal = true; s.flags.firstStrand = true; s.upg.bay2 = true; s.ev.need = 1e9;
+Object.assign(s.res, { energy: 2e6, research: 9e5, supplies: 5e5, exotic: 50 }); s.trips.debris = 2; s.trips.ring = 2;
+ck('empty queue', E.beatQueue(s).id === null && E.beatQueue(s).more === 0);
+ck('two hand sends', E.launch(s, 'ring', 'pip', {}).ok && E.launch(s, 'ring', 'rook', {}).ok);
+const [a, b] = s.expeds;
+a.beats.forEach((x, i) => x.at = s.clock + 10 + i * 100); b.beats.forEach((x, i) => x.at = s.clock + 5 + i * 100);
+s.clock += 20;
+ck('oldest first, one waiting', E.beatQueue(s).id === b.id && E.beatQueue(s).more === 1);
+s.clock += 100;
+ck('later cards on both trips counted', E.beatQueue(s).id === b.id && E.beatQueue(s).more === 3);
+b.beats[0].done = true;
+ck('next oldest after answering', E.beatQueue(s).id === a.id && E.beatQueue(s).more === 2);
+s.expeds = []; s.crew.pip.status = 'ready';
+const r = E.launch(s, 'ring', 'pip', {}, 0, true, 0);
+ck('repeat trip has no cards', r.ok && !s.expeds[0].beats && E.beatQueue(s).id === null);
+process.exit(fails ? 1 : 0);

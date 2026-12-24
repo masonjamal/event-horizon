@@ -1113,12 +1113,12 @@
   var beatSeen = {}, BEAT_NAME = { push: 'Push on or turn back', spend: 'Spend or risk it', radio: 'Radio log', path: 'Between the wells' };
   function beatArm(key) { if (!beatSeen[key]) beatSeen[key] = Date.now(); return Date.now() - beatSeen[key] > 600; }      // a new card ignores taps for a moment
   function beatBtn(e, i, c, label, cls) { return '<button type="button" class="btn slim ' + cls + '" data-act="beat" data-id="' + e.id + '" data-i="' + i + '" data-c="' + c + '">' + label + '</button>'; }
-  function beatCard(e) {
+  function beatCard(e, q) {      // q = E.beatQueue(S): only its trip shows a card
     if (!e.beats) return '';
     var i = E.beatOpen(S, e), last = null, m = E.beatMult(e);
     e.beats.forEach(function (b) { if (b.done) last = b; });
     var tail = m !== 1 ? '<div class="small muted">Haul so far ' + (m > 1 ? '+' : '') + Math.round((m - 1) * 100) + '%</div>' : '';
-    if (i < 0) return last ? '<div class="small beatout" role="status">' + esc(last.out) + '</div>' + tail : '';
+    if (i < 0 || e.id !== q.id) return last ? '<div class="small beatout" role="status">' + esc(last.out) + '</div>' + tail : '';
     var b = e.beats[i], h = '<div class="beat ' + e.dest + '"><div class="small beathd">' + BEAT_NAME[b.type] + '</div><div class="small">' + esc(b.text) + '</div>';
     beatArm(e.id + ':' + i);
     if (b.type === 'push') h += '<div class="beatrow">' + beatBtn(e, i, 'push', 'Push on', 'alt') + beatBtn(e, i, 'back', 'Turn back', 'alt') + '</div>';
@@ -1128,6 +1128,7 @@
       return '<button type="button" class="btn slim alt lane" data-act="beat" data-id="' + e.id + '" data-i="' + i + '" data-c="' + n + '" aria-label="Lane ' + (n + 1) + ', wells ' + l.join(', ') + '"><small>Lane ' + (n + 1) + '</small>' +
         l.map(function (v) { return '<span class="well w' + v + '" aria-hidden="true">' + (v || '\u00b7') + '</span>'; }).join('') + '</button>'; }).join('') + '</div><div class="small muted">Add up each lane. Lowest total wins.</div>';
     else h += dg && dg.sid === 'b' && dg.idx === e.id && dg.bi === i ? pDecode() : '<div class="beatrow"><button type="button" class="btn slim go" data-act="beattune" data-id="' + e.id + '" data-i="' + i + '">Tune in</button></div>';
+    if (q.more) h += '<div class="small muted beatmore">+' + q.more + ' waiting</div>';
     return h + '</div>' + tail;
   }
 
@@ -1170,8 +1171,9 @@
     // active expeditions
     if (S.expeds.length) {
       h += '<h2>Out now</h2>';
+      var bq = E.beatQueue(S);
       S.expeds.forEach(function (e) {
-        h += '<div class="card"><div class="row"><div><b>' + E.CREW[e.lead].name + '</b> \u2192 ' + E.DESTS[e.dest].name + '</div><div class="small muted" data-bind="expt:' + e.id + '"></div></div><div class="bar"><i data-bar="exp:' + e.id + '"></i></div>' + beatCard(e) + '</div>';
+        h += '<div class="card"><div class="row"><div><b>' + E.CREW[e.lead].name + '</b> \u2192 ' + E.DESTS[e.dest].name + '</div><div class="small muted" data-bind="expt:' + e.id + '"></div></div><div class="bar"><i data-bar="exp:' + e.id + '"></i></div>' + beatCard(e, bq) + '</div>';
       });
     }
     // planner
@@ -1316,7 +1318,7 @@
 
   function sigNow() {
     return [tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
-      S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), dg ? dg.sid + ':' + dg.idx : '', soundOn(),
+      S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
       S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
