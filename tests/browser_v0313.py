@@ -30,7 +30,7 @@ async def main():
             t = f'{w}x{h}: '; errs = []
             ctx, g = await page_at(b, errs, w, h); ev = g.evaluate
             check(t + 'bridge on', await bridged(g))
-            check(t + 'version', await g.inner_text('#ver') == 'v0.3.13.2')
+            check(t + 'version', await g.inner_text('#ver') == 'v0.3.14')
             third = w / 3
             for sel, i in (('#colL .half, #colL .sta', 0), ('#top, #res, #stage, #colM', 1), ('#colR .half, #colR .sta', 2)):
                 bs = await ev(BOX, sel)
@@ -40,7 +40,7 @@ async def main():
             k = await ev("(()=>{const c=document.getElementById('scene');return [c.width,c.getBoundingClientRect().width]})()")
             check(t + 'scene sharp (canvas matches screen pixels)', abs(k[0] - k[1]) <= 2, k)
             check(t + 'engineering: console, orbit, modules, workshop, deep', await ev("(()=>{const L=document.getElementById('colL');return ['.console','[data-act=orbit]','[data-act=buy]','[data-act=wsbuy]','[data-act=ring]'].every(s=>L.querySelector(s))})()"))
-            check(t + 'comms: trips, radio, diary, settings', await ev("(()=>{const R=document.getElementById('colR'),x=R.innerText;return !!R.querySelector('[data-act=launch]')&&!!R.querySelector('.radio')&&/diary/i.test(x)&&/Note 29/.test(x)&&!!R.querySelector('[data-act=setbridge]')})()"))
+            check(t + 'comms: trips, radio, logbook, settings', await ev("(()=>{const R=document.getElementById('colR'),x=R.innerText;return !!R.querySelector('[data-act=launch]')&&!!R.querySelector('.radio')&&/logbook/i.test(x)&&/Note 29/.test(x)&&!!R.querySelector('[data-act=setbridge]')})()"))
             check(t + 'nothing cut off or page scrolling', await ev(CLEAN))
             check(t + 'instruments under window, on screen', (await ev(BOX, '#colM'))[0][3] <= h + 1)
             await ev("document.querySelectorAll('#colR .half')[0].scrollTop=300;document.querySelectorAll('#colL .half')[1].scrollTop=200")

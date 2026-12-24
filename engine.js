@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.13.2';
+  var GAME_VERSION = '0.3.14';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -379,7 +379,7 @@
       trips: { debris: 0, ring: 0, skirt: 0 },
       mast: { debris: 0, ring: 0, skirt: 0 },      // v0.3.12.1 mastery points per destination; kept through prestige
       rescues: 0, nextId: 1,
-      flags: {}, queue: [], diary: [],
+      flags: {}, queue: [], diary: [], log: [], logN: 0, logSeq: 0,   // v0.3.14: ship's log; logSeq keeps log and diary in order
       cats: { pets: 0 },
       meta: { runs: 0, echoes: [] },    // hooks for prestige (Nix) and echoes later
       ev: { live: 0, need: EVENT_FIRST_NEED, pending: null, last: null, count: 0, missed: 0, tally: {}, picks: [] },   // random events
@@ -403,12 +403,36 @@
 
   // ---------- diary (the hole's voice) ----------
   function diary(s, text, note, who) {      // note = worth a quiet toast (a ring, a solved problem); who = 'faculty' for the Faculty's own lines
-    var d = { t: s.clock, text: text };
+    var d = { t: s.clock, text: text, q: ++s.logSeq };
     if (note) d.n = 1;
     if (who) d.who = who;
     s.diary.push(d);
     if (s.diary.length > 250) s.diary.splice(0, s.diary.length - 250);
   }
+  // ---------- v0.3.14: ship's log (short and dry; the hole's notes sit between these in the Logbook) ----------
+  // who = the lead an entry is about. Every fourth entry gets a crew member's line; picked by count, never by the game's dice.
+  var SAY_EVERY = 4;
+  function slog(s, kind, text, who) {
+    var d = { t: s.clock, text: text, q: ++s.logSeq };
+    if (s.logN++ % SAY_EVERY === 0) {
+      var away = kind === 'strand';      // someone stranded does not comment on it
+      var from = who && !away && kind !== 'rescue' ? who : null;
+      if (!from) { var home = CREW_IDS.filter(function (id) { return id !== who && s.crew[id].status === 'ready'; }); if (home.length) from = home[s.logN % home.length]; }
+      if (from) { var list = SAYS[kind][from]; d.say = [from, list[Math.floor(s.logN / SAY_EVERY) % list.length]]; }
+    }
+    s.log.push(d);
+    if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
+  }
+  var SAYS = {
+    out:    { pip: ['Back with something shiny.', 'I packed a snack. One.'], flux: ['Charge is good. Going.', 'Keep the lights on for me.'], vik: ['Gloves on. Straps checked.', 'Do not touch my bench.'], rook: ['Departure noted. By me.', 'Checklist complete. Twice.'] },
+    back:   { pip: ['Told you. Shiny.', 'Nothing followed me. Probably.'], flux: ['Back. Battery at a polite level.', 'All systems mostly where I left them.'], vik: ['Home. Where is the kettle?', 'Ship needs a wipe. So do I.'], rook: ['Returned on my own terms.', 'No incidents worth a second page.'] },
+    strand: { pip: ['Hang on out there. I know a shortcut.', 'They owe me a snack. Go get them.'], flux: ['I still have their signal. Faint.', 'Saving power for the rescue.'], vik: ['Nobody sleeps until they are back.', 'Get me a tether.'], rook: ['I did say be careful.', 'Opening a rescue file.'] },
+    rescue: { pip: ['Fast as I can. Faster.', 'Nobody gets left.'], flux: ['Line is out. Watching the load.', 'Bringing them in gently.'], vik: ['Hold the kettle. Both cups.', 'I have the good wrench.'], rook: ['By the book this time.', 'Proceeding with all due caution.'] },
+    ring:   { pip: ['Can we hang a lamp on it?', 'Biggest thing I never salvaged.'], flux: ['It hums. I like it.', 'Load is balanced. Lovely.'], vik: ['It will need upkeep. Everything does.', 'Good welds. I looked.'], rook: ['Inspected. Grudgingly impressed.', 'Please nobody lean on it.'] },
+    hull:   { pip: ['That noise was not me.', 'Tape. I have tape.'], flux: ['Rerouting around the loud part.', 'Gauges are being dramatic.'], vik: ['Patch first. Talk after.', 'Who did this to my hull?'], rook: ['Entered under "preventable".', 'Everyone away from that seam.'] }
+  };
+  function destName(id) { var n = DESTS[id].name; return /^The /.test(n) ? 'the ' + n.slice(4) : 'the ' + n; }
+  function breachSealed(s) { s.breach = false; slog(s, 'hull', 'Hull breach sealed.'); diary(s, 'the breach is sealed. the station breathes again.'); }
   function event(s, id, title, body) { s.queue.push({ id: id, title: title, body: body }); }
 
   // ---------- derived numbers ----------
@@ -668,7 +692,7 @@
     if (!c.ok) return c;
     pay(s, hullKitCost(s));
     s.hull = Math.min(100, s.hull + HULLKIT.heal);
-    if (s.breach && s.hull >= 30) { s.breach = false; diary(s, 'the breach is sealed. the station breathes again.'); }
+    if (s.breach && s.hull >= 30) breachSealed(s);
     return ok('Hull patched to ' + Math.round(s.hull) + '%.');
   }
   function findStrand(s, id) { for (var i = 0; i < s.strand.length; i++) if (s.strand[i].id === id) return s.strand[i]; return null; }
@@ -846,6 +870,7 @@
     if (s.bayBuilt) return no('Already built.');
     if (!canPay(s, cost)) return no('Not enough resources.');
     pay(s, cost); s.bayBuilt = true;
+    slog(s, 'out', 'Launch Bay built.');
     diary(s, 'a door opened on the station. i have never been looked at on purpose before.');
     return ok('Launch Bay built.');
   }
@@ -994,6 +1019,7 @@
     while (plans.length <= rail) plans.push(null);
     plans.forEach(function (p, i) { if (p && p.lead === lead) plans[i] = null; });      // one lead repeats on one rail only
     plans[rail] = plan;
+    if (!byRepeat) slog(s, 'out', CREW[lead].name + ' out to ' + destName(dest) + (isRaw(gear) ? '. No kits.' : '.'), lead);      // repeat trips stay out of the log
     if (!byRepeat) { var said = W.rawLine(s, isRaw(gear)); if (said) diary(s, said); }      // only what he sends by hand counts
     if (!s.flags.firstLaunch) { s.flags.firstLaunch = true; diary(s, 'first launch. ' + CREW[lead].name + ' went out. i watched. i always watch.'); }
     return ok(CREW[lead].name + ' launched to ' + d.name + '.');
@@ -1140,12 +1166,15 @@
       c.status = 'ready';
       if (e.auto) s.auto.last = name + ': ' + summary + '.';      // repeat trips come home quietly: no pop-up, no diary line
       else event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
+      if (!e.auto) slog(s, 'back', name + ' back from ' + destName(e.dest) + '. ' + summary + '.', e.lead);
       if (!e.auto) diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
       if (e.dest === 'debris' && s.trips.debris === 1) {
+        slog(s, 'out', 'Photon Ring open for trips.');
         event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered. The Photon Ring Survey is now open: more Strangelets, and real data.');
       }
       if (e.dest === 'ring' && s.trips.ring === 1) {
         s.flags.skirtSignal = true;
+        slog(s, 'out', 'Signal at the horizon logged. The Skirt open for trips.');
         event(s, 'skirt_signal', 'The Faculty: a signal at the Skirt', 'The ring data has a repeating pulse coming from the very edge of the horizon. Horizon cannot model what is out there. The Skirt is now open. Rook says: "Noting for the record that I said be careful."');
         diary(s, 'someone is knocking on me from the inside. i did not know that was possible.');
       }
@@ -1157,6 +1186,7 @@
       s.strand[s.strand.length - 1].nextRadio = s.clock + 8 * (1 + LONG.radioSlow * (e.orb || 0));
       if (e.raw) s.strand[s.strand.length - 1].raw = true;
       if (e.rations || e.probes || e.charts) s.strand[s.strand.length - 1].kits = true;
+      slog(s, 'strand', name + ' stranded at ' + destName(e.dest) + '. Recovered: ' + summary + '.', e.lead);
       if (firstTime) {
         s.flags.firstStrand = true;
         event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Trips tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
@@ -1237,6 +1267,7 @@
     pay(s, cost);
     s.crew[rescuer].status = 'away';
     st.rescue = { rescuer: rescuer, method: method, start: s.clock, end: s.clock + m.dur, risk: rescueRisk(s, strandId, rescuer, method) };
+    slog(s, 'rescue', CREW[rescuer].name + ' out after ' + CREW[st.crew].name + '.', rescuer);
     return ok(CREW[rescuer].name + ' is going after ' + CREW[st.crew].name + '.');
   }
 
@@ -1256,6 +1287,7 @@
       var ours = Math.max(1, Math.round((s.clock - st.since) / 60));
       var haul = grant(s, rescueHaul(s, r.method));
       event(s, 'rescued_' + st.id, name + ' is home', rname + ' brought ' + name + ' back. For them: ~' + theirs + ' min. For us: ~' + ours + ' min.\n\n' + RETURN_LINES[st.crew] + '\n\nSalvaged on the way home: ' + haul + '.\n\nThey carried back a relic: ' + relic.name + ' (' + relic.fx + ')\nBond: ' + name + ' and ' + rname + ' now trust each other (-5% risk for ' + name + ').');
+      slog(s, 'back', rname + ' brought ' + name + ' home. Relic logged: ' + relic.name + '.', st.crew);
       diary(s, 'you got ' + name + ' back. ' + rname + ' went in after them. i have decided that is a thing i will remember.');
       if (!s.flags.firstRescue) { s.flags.firstRescue = true; diary(s, 'first rescue. i have kept almost nothing before. i kept this.'); }
       return true;
@@ -1265,11 +1297,13 @@
       s.crew[r.rescuer].status = 'stranded';
       s.strand.push({ id: s.nextId++, crew: r.rescuer, since: s.clock, dest: 'skirt', logs: [], nextRadio: s.clock + 8, rescue: null, radioN: 0 });
       event(s, 'dive_fail_' + st.id, rname + ' is stranded too', 'The dive failed. ' + rname + ' is now out there with ' + name + '. Someone else will have to go.');
+      slog(s, 'strand', 'Dive for ' + name + ' failed. ' + rname + ' stranded too.', r.rescuer);
       diary(s, 'two of them now. i am not trying to collect them. it only looks that way.');
     } else {
       s.crew[r.rescuer].status = 'ready';
       s.crew[r.rescuer].fatigue = clamp(s.crew[r.rescuer].fatigue + 15, 0, 100);
       event(s, 'resc_fail_' + st.id, 'Rescue failed', rname + ' made it back, shaken. ' + name + ' is still out there. Try again (decoded logs lower the risk).');
+      slog(s, 'strand', 'Rescue of ' + name + ' failed. ' + rname + ' returned.', st.crew);
       diary(s, 'the line went slack. i did not do it. i would like that noted.');
     }
     return false;
@@ -1527,6 +1561,7 @@
     if (!canPay(s, c)) return no('Not enough resources.');
     pay(s, c); s.obs.rings++; s.obs.lv[i] = 0;
     if (s.pin && s.pin.k === 'ring') s.pin = null;
+    slog(s, 'ring', ringName(i) + ' built. Ring count: ' + s.obs.rings + '.');
     diary(s, ringLine(i), true);
     return ok(ringName(i) + ' built.');
   }
@@ -1810,6 +1845,7 @@
     if (s.breach) return;
     s.hull = 0; s.breach = true;
     event(s, 'breach_' + s.nextId++, 'Hull breach', why + ' Production is down to 30% until repairs reach 30 hull. Nobody is hurt. Supplies fix it.');
+    slog(s, 'hull', 'Hull breach: overclock pushed too far. Output at 30%.');
     diary(s, 'you pushed it until something gave. it was the hull. it usually is.');
   }
   function ocTick(s, h, live) {
@@ -1834,7 +1870,7 @@
     var each = repairCost(s), n = Math.min(pts, 100 - s.hull, s.res.supplies / each);
     if (!(n > 1e-6)) return no('Not enough supplies.');
     s.res.supplies = Math.max(0, s.res.supplies - n * each); s.hull = Math.min(100, s.hull + n); s.con.used = true;
-    if (s.breach && s.hull >= 30) { s.breach = false; diary(s, 'the breach is sealed. the station breathes again.'); }
+    if (s.breach && s.hull >= 30) breachSealed(s);
     return ok();
   }
   function vent(s) {
@@ -2039,9 +2075,10 @@
       if (!s.breach) {
         s.breach = true;
         event(s, 'breach_' + s.nextId++, 'Hull breach', 'The hull gave out. Production is down to 30% until repairs reach 30 hull. Supplies fix it; back off the orbit to slow the tides.');
+        slog(s, 'hull', 'Hull breach: tidal stress. Output at 30%.');
         diary(s, 'you flew too close and the station complained. it will mend. most things do.');
       }
-    } else if (s.breach && s.hull >= 30) { s.breach = false; diary(s, 'the breach is sealed. the station breathes again.'); }
+    } else if (s.breach && s.hull >= 30) breachSealed(s);
     if (s.hull > 100) s.hull = 100;
 
     // fatigue
@@ -2072,6 +2109,7 @@
         removeStrand(s, st);
         s.crew[st.crew].status = 'ready'; s.crew[st.crew].fatigue = 30;
         event(s, 'drift_' + st.id, CREW[st.crew].name + ' drifted home', 'No rescue came in time. ' + CREW[st.crew].name + ' floated out of the shadow on their own, tired, with no relic. ' + RETURN_LINES[st.crew]);
+        slog(s, 'back', CREW[st.crew].name + ' drifted home without a rescue.', st.crew);
         diary(s, 'i let ' + CREW[st.crew].name + ' go. i was not asked to. it was not generosity.');
       }
     }
@@ -2138,6 +2176,10 @@
     CREW_IDS.forEach(function (id) { if (!s.crew[id]) s.crew[id] = { status: 'ready', fatigue: 0, trips: 0, bond: null, lines: 0 }; });
     if (!Array.isArray(s.queue)) s.queue = [];
     if (!Array.isArray(s.diary)) s.diary = [];
+    s.log = (Array.isArray(s.log) ? s.log : []).filter(function (d) { return d && typeof d.text === 'string' && isFinite(d.t); }).slice(-250);
+    s.log.forEach(function (d) { if (d.say && !(Array.isArray(d.say) && CREW[d.say[0]] && typeof d.say[1] === 'string')) delete d.say; });
+    s.logN = s.logN > 0 && isFinite(s.logN) ? Math.floor(s.logN) : 0;
+    s.logSeq = s.logSeq > 0 && isFinite(s.logSeq) ? Math.floor(s.logSeq) : 0;
     if (!Array.isArray(s.expeds)) s.expeds = [];
     if (!Array.isArray(s.strand)) s.strand = [];
     if (!Array.isArray(s.relics)) s.relics = [];

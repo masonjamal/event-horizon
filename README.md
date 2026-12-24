@@ -14,7 +14,7 @@ Saves live in the browser on that device (upgrading never touches them). **More 
 - Orbit distance: closer = more yield from time dilation, harsher tides
 - Expeditions with Pip, Flux, Vik and Rook, fatigue and gear
 - First stranding at The Skirt, with a rescue (tether, probe or dive), garbled radio logs and a drift-home fallback
-- The hole's diary, and two cats who do nothing
+- The Logbook (ship's log, the hole's notes, the Faculty, the other log), and two cats who do nothing
 - A living scene: light bent over the top of the hole, a brighter side of the disk, station modules that appear as you build them, probe trails and tether lines, stranded crew dots that redden and slow down, hull-breach sparks, and the cats in a window (tap it)
 - Random events with a choice (drifting wreck, micrometeoroid swarm, disk flare, lost trader, a voice on the Skirt channel). Rare, only while you are playing, never a soft-lock. The hole's diary reacts to what you pick
 - Faculty experiments: timed projects (measure the hole's spin, image the shadow, ...) that keep running while the app is closed and unlock bigger upgrades
@@ -102,4 +102,5 @@ One save across phone and PC. Optional, off until you set it up in More > Cloud 
 - **v0.4.0** prestige with Nix and Echoes (TON 618 ending), see the prestige notes above.
 - **v0.5.0** automation and Coach "one more play".
 - **Later** a short active "Dive" expedition, more destinations, events and experiments.
+- **0.3.14** Logbook: the Diary tab is now one Logbook. A short ship's log (hand-sent trips, returns, strandings, rescues, rings, hull) with an occasional crew line, the hole's notes in between in its own colour, and separate Faculty and "other log" sections. Older diary entries are kept. No save schema change. Tests: `tests/unit_v0314.js`, `tests/browser_v0314.py`. Backup of the previous version: branch `backup-v0.3.13.2`.
 - **0.3.13 "The Bridge" part 1** a layout for the window stretched over 3 screens (Engineering | the window | Comms) or 2 (the window on one, Engineering and Comms on the other, third screen free); More > Settings > The Bridge picks Auto / 2 / 3 / Off and which side the hole is on. `tools/Stretch Bridge.cmd` stretches the window on Windows, as a normal window or full screen. No save change. Backup of the previous version: branch `backup-v0.3.12.3`.

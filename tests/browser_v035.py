@@ -49,7 +49,7 @@ async def main():
             check(tag + 'no page scroll, nothing cut off sideways', await page.evaluate("document.documentElement.scrollHeight<=innerHeight+1 && document.documentElement.scrollWidth<=innerWidth+1 && ['colL','colM','colR'].every(i=>{const e=document.getElementById(i);return e.scrollWidth<=e.clientWidth+1})"))
             check(tag + 'left has the scoop and modules', bool(await page.query_selector('#colL .scoop')) and bool(await page.query_selector('#colL [data-act=buy]')))
             check(tag + 'left has the orbit card', bool(await page.query_selector('#colL [data-act=orbit]')))
-            check(tag + 'middle has Deep and the diary', await page.evaluate("(()=>{const t=document.getElementById('colM').innerText;return /DEEP/i.test(t)&&/DIARY/i.test(t)&&!!document.querySelector('#colM [data-act=ring]')})()"))
+            check(tag + 'middle has Deep and the Logbook', await page.evaluate("(()=>{const t=document.getElementById('colM').innerText;return /DEEP/i.test(t)&&/LOGBOOK/i.test(t)&&!!document.querySelector('#colM [data-act=ring]')})()"))
             check(tag + 'right has Trips and More (cloud sync)', await page.evaluate("(()=>{const t=document.getElementById('colR').innerText;return /Plan an expedition|Launch Bay|Nothing out there/i.test(t)&&/Cloud sync/i.test(t)})()"))
             check(tag + 'live numbers fill in (chips and binds)', await page.evaluate("[...document.querySelectorAll('[data-bind]')].every(e=>true) && document.querySelector('#res .chip b').textContent.length>0"))
             if h == 720:

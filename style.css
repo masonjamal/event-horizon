@@ -106,6 +106,13 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 .ringrow .btn.slim { flex: none; } .ringrow { padding: 10px 12px; margin-bottom: 8px; }
 .dimcard { background: transparent; border-style: dashed; } .dim { padding: 3px 0; }
 .entry.fac p { font-style: normal; color: #bfe6ff; } .entry.fac small { color: #7fb7d8; }
+/* v0.3.14 Logbook: the ship's log is plain and gold-edged, the hole's notes sit inset in violet */
+.logtabs { margin: 0 0 6px; }
+.entry.ship, .entry.hole { border-left: 3px solid #c9a24a; padding-left: 10px; }
+.entry.ship p { font-style: normal; color: #e8e6ee; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.entry.hole { border-left-color: #8d6fe0; margin-left: 14px; }
+.entry.hole p { color: #c9b8ff; } .entry.hole small { color: #a693dd; }
+.entry .say { font-size: 13px; margin-top: 4px; color: var(--muted); }
 .ringrow .row { flex-direction: column; gap: 4px; } .ringrow .btn.slim { width: 100%; margin-top: 4px; min-height: 42px; }
 
 /* v0.3.1: hold-to-buy, settings, pins, folds, ready dot (same palette, same layout) */
@@ -360,6 +367,7 @@ body.hastip #toast { bottom: calc(76px + var(--tiph, 0px) + var(--safe-b)); }
 [data-theme=light] .ladder i.done { background: var(--accent2); } [data-theme=light] .ladder i.now { background: var(--go); }
 [data-theme=light] .log { background: var(--panel2); } [data-theme=light] .log.garb { color: #8c3b3b; }
 [data-theme=light] .entry { border-bottom-color: #e4def2; } [data-theme=light] .entry p { color: #332d52; }
+[data-theme=light] .entry.ship p { color: #29243d; } [data-theme=light] .entry.ship, [data-theme=light] .entry.hole { border-left-color: #9a7516; } [data-theme=light] .entry.hole { border-left-color: #6b45c9; } [data-theme=light] .entry.hole p { color: #4a2c9c; } [data-theme=light] .entry.hole small { color: #5d48a0; }
 [data-theme=light] .entry.fac p { color: #14506e; } [data-theme=light] .entry.fac small { color: #2b6685; }
 [data-theme=light] textarea, [data-theme=light] .field { background: #fff; }
 [data-theme=light] .dgpad.p0 { --c: #c42f2f; } [data-theme=light] .dgpad.p1 { --c: #9a6700; } [data-theme=light] .dgpad.p2 { --c: #1c7a43; } [data-theme=light] .dgpad.p3 { --c: #1d65b0; }

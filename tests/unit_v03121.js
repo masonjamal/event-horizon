@@ -39,5 +39,5 @@ const m = E.migrate(raw);
 ck('an older save is credited up to level 1', m.mast.debris === 25 && m.mast.ring === 4 && m.mast.skirt === 0, m.mast);
 ck('mastery survives a round trip', E.deserialize(E.serialize(s)).mast.debris === s.mast.debris);
 ck('a long run finishes while the app is closed', (() => { const t = mk(); t.mast.ring = 300; t.wall = 1000; go(t, 'ring', 3); E.catchUp(t, 1000 + 3600e3, () => 0.99); return t.expeds.length === 0 && t.mast.ring === 308; })());
-ck('version', E.GAME_VERSION === '0.3.13.2');
+ck('version', E.GAME_VERSION === '0.3.14');
 console.log('FAILS', fails); process.exit(fails ? 1 : 0);

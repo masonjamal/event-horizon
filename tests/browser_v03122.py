@@ -23,9 +23,9 @@ async def main():
                 wait = g.wait_for_timeout
                 await g.goto(f'http://localhost:{PORT}/index.html?nointro'); await wait(800)
                 await g.evaluate("__EH.S.set.tut=false")
-                if wide: check(t + 'diary heading', await g.locator("#colM h2:has-text(\"The hole's diary\")").count() == 1)
+                if wide: check(t + 'diary heading', await g.locator("#colM h2:has-text(\"Logbook\")").count() == 1)
                 else:
-                    tab = g.locator('#nav button:has-text("The hole\'s diary")')
+                    tab = g.locator('#nav button:has-text("Logbook")')
                     check(t + 'tab label', await tab.count() == 1)
                     check(t + 'tab text fits', await tab.evaluate('e=>e.scrollWidth<=e.clientWidth'))
                     await g.screenshot(path=f'{SHOTS}/v03122-{theme}-{w}-nav.png')

@@ -463,7 +463,7 @@
   function chip(key) { return '<div class="chip"><small>' + ic(key) + '</small><b data-bind="' + key + '"></b><i data-bind="rate:' + key + '"></i></div>'; }
   function renderRes() { $('res').innerHTML = chip('energy') + chip('research') + chip('supplies') + chip('exotic'); }
 
-  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'The hole\'s diary'], ['more', '\u22ef', 'More']];
+  var TABS = [['station', '\u25c9', 'Station'], ['orbit', '\u25ce', 'Orbit'], ['trips', '\u2197', 'Trips'], ['deep', '\u25c8', 'Deep'], ['diary', '\u270e', 'Logbook'], ['more', '\u22ef', 'More']];
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
@@ -1327,25 +1327,39 @@
     return h;
   }
 
-  var thAll = false;
+  // ---------- v0.3.14: Logbook (ship's log with the hole's notes between, the Faculty, the other log) ----------
+  var logSec = 'log';
   function pThread() {
     var n = S.words.thread, all = E.words.THREAD;
     if (!n) return '';
-    var from = thAll ? 0 : n - 1, h = '<div class="card thread"><b>The other log</b> <span class="tag">' + n + ' of ' + all.length + '</span>';
-    for (var i = from; i < n; i++) h += '<div class="log"><small class="muted">Part ' + (i + 1) + '</small><br>' + esc(all[i]) + '</div>';
-    if (n > 1) h += '<button class="foldb" data-act="thfold" aria-expanded="' + thAll + '">' + (thAll ? 'Show only the latest' : 'Read from the start') + '</button>';
+    var h = '<div class="card thread"><b>The other log</b> <span class="tag">' + n + ' of ' + all.length + '</span>';
+    for (var i = 0; i < n; i++) h += '<div class="log"><small class="muted">Part ' + (i + 1) + '</small><br>' + esc(all[i]) + '</div>';
     return h + (n < all.length ? '<div class="muted small" style="margin-top:6px">The rest turns up on the radio.</div>' : '') + '</div>';
   }
-
-  function pDiary() {
-    var h = '<div class="muted small" style="margin:2px">The hole keeps notes. It is not trying to be helpful.</div>';
-    h += pThread();
-    if (!S.diary.length) return h;
-    for (var i = S.diary.length - 1; i >= 0; i--) {
-      var d = S.diary[i];
-      h += '<div class="entry' + (d.who === 'faculty' ? ' fac' : '') + '"><small>' + (d.who === 'faculty' ? 'The Faculty \u00b7 ' : 'Entry ' + (i + 1) + ' \u00b7 ') + 'station time ' + fmtTime(d.t) + '</small><p>' + esc(d.text) + '</p></div>';
-    }
-    return h;
+  function logEntry(cls, head, text, extra) { return '<div class="entry ' + cls + '"><small>' + head + '</small><p>' + esc(text) + '</p>' + (extra || '') + '</div>'; }
+  function pShip() {
+    var all = S.log.map(function (d) { return { d: d, ship: true }; });
+    S.diary.forEach(function (d, i) { if (d.who !== 'faculty') all.push({ d: d, n: i + 1 }); });
+    all.sort(function (a, b) { return b.d.t - a.d.t || (b.d.q || 0) - (a.d.q || 0) || (b.n || 0) - (a.n || 0); });
+    var h = S.log.length ? '' : '<div class="muted small" style="margin:2px">The ship\u2019s log starts with the next thing that happens. The hole\u2019s older notes are below.</div>';
+    return h + all.map(function (x) {
+      var d = x.d, when = 'station time ' + fmtTime(d.t);
+      if (!x.ship) return logEntry('hole', 'The hole \u00b7 entry ' + x.n + ' \u00b7 ' + when, d.text);
+      var say = d.say && E.CREW[d.say[0]];
+      return logEntry('ship', 'Ship\u2019s log \u00b7 ' + when, d.text, say ? '<div class="say"><b><span class="dot" style="background:' + say.color + '"></span>' + say.name + '</b> ' + esc(d.say[1]) + '</div>' : '');
+    }).join('');
+  }
+  function pFaculty() {
+    return S.diary.filter(function (d) { return d.who === 'faculty'; }).reverse().map(function (d) { return logEntry('fac', 'The Faculty \u00b7 station time ' + fmtTime(d.t), d.text); }).join('');
+  }
+  // Sections only show up once they hold something (no spoilers).
+  function pLogbook() {
+    var secs = [['log', 'Log']];
+    if (S.diary.some(function (d) { return d.who === 'faculty'; })) secs.push(['fac', 'Faculty']);
+    if (S.words.thread) secs.push(['other', 'The other log']);
+    var cur = secs.some(function (q) { return q[0] === logSec; }) ? logSec : 'log';
+    var h = secs.length > 1 ? '<div class="chips logtabs">' + secs.map(function (q) { return '<button class="pick mini' + (cur === q[0] ? ' on' : '') + '" data-act="logsec" data-id="' + q[0] + '" aria-pressed="' + (cur === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' : '';
+    return h + (cur === 'fac' ? pFaculty() : cur === 'other' ? pThread() : pShip());
   }
 
   function volRow(id, label, v) {
@@ -1434,7 +1448,7 @@
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       bridgeN(), bridgePref(), holeLeft(), screenW() >= 1500, E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.words.thread, thAll, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
+      S.diary.length, S.logSeq, logSec, S.words.thread, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
@@ -1446,7 +1460,7 @@
   function isWide() { return !!(mq && mq.matches); }
   function wideCols() {
     var L = pStation() + '<h2>Orbit</h2>' + pOrbit();
-    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>The hole\'s diary</h2>' + pDiary();
+    var M = pTelemetry() + (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '') + '<h2>Logbook</h2>' + pLogbook();
     var R = tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : (S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips() + pMore();
     return [L, M, R];
   }
@@ -1465,7 +1479,7 @@
   function bridgeCols() {
     var mon = screenW() / (uiBase() * uiEff()), three = mon >= (bridgeN() === 3 ? 2100 : 2800);
     var top = pStation('top'), rest = pStation('rest'), orbit = '<h2>Orbit</h2>' + pOrbit(), more = (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '');
-    var diary = '<h2>The hole\'s diary</h2>' + pDiary();
+    var diary = '<h2>Logbook</h2>' + pLogbook();
     var comms = tab === 'stats' || tab === 'help' || !three ? [wideCols()[2], diary] : [(S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips(), pMore(), diary];
     return { eng: three ? [top, rest, orbit + more] : [top + orbit, rest + more], scope: '<div class="deck"><div class="tele">' + pTelemetry() + '</div>' + pInstruments() + '</div>',
       comms: comms };
@@ -1515,7 +1529,7 @@
     } else {
       $('colL').innerHTML = ''; $('colM').innerHTML = ''; $('colR').innerHTML = '';
     }
-    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pDiary() : tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore();
+    var html = wide ? '' : tab === 'station' ? pStation() : tab === 'orbit' ? pOrbit() : tab === 'trips' ? pTrips() : tab === 'deep' ? pDeep() : tab === 'diary' ? pLogbook() : tab === 'stats' ? pStats() : tab === 'help' ? pHelp() : pMore();
     if (!wide) p.innerHTML = html;
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
@@ -1628,7 +1642,7 @@
       case 'evopen': evOpen = true; evArm = Date.now() + 900; break;
       case 'evclose': evOpen = false; break;
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
-      case 'thfold': thAll = !thAll; break;
+      case 'logsec': logSec = id; break;
       case 'ok': if (awayReport) awayReport = null; else S.queue.shift(); break;
       case 'sycreate': syLock(sy.setup($('syurl') && $('syurl').value), 'setup'); return;
       case 'sylink': syLock(sy.link($('sylink') && $('sylink').value), 'link'); return;
