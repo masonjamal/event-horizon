@@ -186,6 +186,7 @@
       case 'lever': return !!S.oc.sys || E.ocCanStart(S, sel.oc).ok;
       case 'oset': var t = orbitAim(); return t !== S.orbit && (t < S.orbit || E.canPay(S, E.orbitPath(S, t)));
       case 'u': return E.canPay(S, E.UPGRADES[p[1]].cost);
+      case 'gb': return E.buildCan(S, p[1]).ok;
       case 'vent': return (!!S.oc.sys || S.oc.heat > 0) && !(S.oc.vent && !S.oc.sys);
       case 'ping': return S.clock >= S.con.ping;
       case 'diallock': return E.dialLocked(S, dialV);
@@ -203,7 +204,7 @@
       case 'micro': var mc = +p[1]; return mc < S.obs.rings && (S.obs.lv[mc] || 0) < E.microMax(S) && E.canPay(S, E.microCost(S, mc));
       case 'op': return E.opCanStart(S, p[1]).ok;
       case 'next': var nx = nextUp(); return !!nx && E.canPay(S, nx.cost);
-      case 'ev':      // choice buttons wake up a moment after the event opens, so a fast scoop tap can not land on one
+      case 'ev':      // choice buttons wake up a moment after the event opens, so a fast tap can not land on one
         if (Date.now() < evArm) return false;
         var cs = E.eventChoices(S);
         for (var q = 0; q < cs.length; q++) if (cs[q].id === p[1]) return cs[q].can;
@@ -212,7 +213,7 @@
     return true;
   }
   function selLen() { return E.riskUnknown(S, sel.dest) ? 0 : Math.min(sel.len, E.destLevel(S, sel.dest)); }
-  function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); g.raw = sel.raw; return g; }
+  function gearSel() { var g = {}; E.GEAR_IDS.forEach(function (id) { g[id] = sel[id]; }); g.raw = sel.raw; return E.allowGear(S, g); }
   function clearGear() { E.GEAR_IDS.forEach(function (id) { sel[id] = false; }); sel.raw = false; }
   function rng2(a) { return a[0] === a[1] ? String(a[0]) : a[0] + '\u2013' + a[1]; }
   function lootText(l) {
@@ -221,6 +222,7 @@
     if (l.lens) o.push(amt(rng2(l.lens), 'lens'));
     if (l.exo) o.push(amt(rng2([l.exo.min, l.exo.max]), 'exotic') + (l.exo.chance < 1 ? ' (' + Math.round(l.exo.chance * 100) + '% chance)' : ''));
     if (l.res) o.push(amt(rng2(l.res), 'research'));
+    if (l.take) o.push('+' + l.take + ' ' + E.SPARE[l.spare].name);
     return o.join(' \u00b7 ');
   }
   function riskText(r) { return pct(r) + ' risk'; }
@@ -279,7 +281,7 @@
       case 'supplies': return fmt(S.res.supplies);
       case 'exotic': return fmt(S.res.exotic);
       case 'mat': return fmt(S.res[p[1]]);
-      case 'repair': return S.hull >= 100 ? 'Hull 100%' : 'Hull ' + Math.floor(S.hull) + '% \u00b7 ' + amt(fmt(Math.ceil(E.repairCost(S))), 'supplies') + ' per 1%';
+      case 'rephold': return S.hull >= 100 ? 'Hull 100%' : 'Hull ' + Math.floor(S.hull) + '% \u00b7 ' + amt(fmt(Math.ceil(E.repairCost(S))), 'supplies') + ' per 1%';
       case 'vent': return S.oc.vent ? 'Venting: heat ' + Math.ceil(S.oc.heat) : S.oc.sys ? 'Stops and cools' : S.oc.heat > 0 ? 'Heat ' + Math.ceil(S.oc.heat) : 'Cold';
       case 'ping': return S.clock < S.con.ping ? 'Sonar ' + fmtTime(S.con.ping - S.clock) : 'Sonar ping';
       case 'dial': return !S.sig.cur ? 'Only static. Try the sonar, or wait for one.' : E.dialLocked(S, dialV) ? 'Locked. Press Lock on.' : E.dialStrength(S, dialV) > 0 ? 'Getting warmer\u2026' : 'A signal is out there. Turn the dial.';
@@ -292,10 +294,15 @@
         return S.oc.charge >= 1 ? 'Full: next run +' + bonus : S.oc.charge > 0 ? 'Charge ' + Math.floor(S.oc.charge * 100) + '% \u00b7 next run +' + bonus : 'Hold or turn to charge';
       case 'opre': var ot = orbitAim(), ra = E.ratesAt(S, ot), now = E.rates(S);
         return (ot === S.orbit ? E.ORBITS[ot] + ' Rs' : E.ORBITS[S.orbit] + ' \u2192 ' + E.ORBITS[ot] + ' Rs') + ' \u00b7 yield \u00d7' + ra.yield.toFixed(2) + (ot === S.orbit ? '' : ' (now \u00d7' + now.yield.toFixed(2) + ')') +
-          ' \u00b7 ' + (ra.drain > ra.repair ? 'hull wears' : 'hull holds');
+          ' \u00b7 ' + fcText(ot);
       case 'oset': var ov = orbitAim();
         return ov === S.orbit ? 'Slide to pick an orbit' : ov < S.orbit ? 'Back off to ' + E.ORBITS[ov] + ' Rs (free)' : 'Move in to ' + E.ORBITS[ov] + ' Rs \u00b7 ' + costStr(E.orbitPath(S, ov));
       case 'kit': return costStr(E.kitCost(S, p[1]));
+      case 'part': return String(S.sal.parts[p[1]]);
+      case 'stock': var st = S.sal.stock[p[1]]; return Math.floor(st) + ' waiting' + (st >= E.SAL.stock ? ' (full)' : ' \u00b7 next ' + fmtTime((Math.floor(st) + 1 - st) * E.SAL.restock));
+      case 'fc': return S.orbit + 1 < E.ORBITS.length ? 'At ' + E.ORBITS[S.orbit + 1] + ' Rs: ' + fcText(S.orbit + 1) : '';
+      case 'fcnow': return fcText(S.orbit);
+      case 'spare': var sd = E.spareOf(sel.dest); return E.SPARE[sd].name + ': ' + Math.floor(S.sal.stock[sel.dest]) + ' waiting at the site.';
       case 'chip': return lootText(E.tripLoot(S, p[1], sel.lead, gearSel(), p[1] === sel.dest ? selLen() : 0));
       case 'rcost': return costStr(E.rescueCost(S, p[1]));
       case 'haul': return 'Brings back ' + costStr(E.rescueHaul(S, p[1]));
@@ -466,9 +473,9 @@
   function inSettings() { return tab === 'more' || tab === 'stats' || tab === 'help'; }
   function renderNav() {
     $('nav').innerHTML = TABS.map(function (t) {
-      var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'gear' && !E.wsOpen(S)) || (t[0] === 'deep' && !S.flags.deep);
+      var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'gear' && !gearOpen()) || (t[0] === 'deep' && !S.flags.deep);
       var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur || (tab !== 'trips' && E.beatsWaiting(S))) ? '<span class="badge"></span>' : '';
-      if ((t[0] === 'station' && S.al.cur) || (t[0] === 'gear' && S.ws.offer && tab !== 'gear')) badge = '<span class="badge"></span>';
+      if ((t[0] === 'station' && S.al.cur) || (t[0] === 'gear' && (S.ws.offer || buildReady()) && tab !== 'gear')) badge = '<span class="badge"></span>';
       return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
     var g = $('gearbtn'); if (g) g.setAttribute('aria-pressed', inSettings() ? 'true' : 'false');
@@ -554,7 +561,6 @@
     return { label: 'Next ' + E.BUILDINGS[b].name, cost: { energy: E.buildingCost(S, b) } };
   }
   function goalPart() { var g = nextGoal(), p = 1; for (var k in g.cost) p = Math.min(p, S.res[k] / g.cost[k]); return { g: g, p: Math.max(0, p) }; }
-  function scoopBtn() { return '<button class="scoop" data-act="scoop">Scoop plasma<span>+' + fmt(1 + S.bld.collector * 0.1) + ' energy per tap</span></button>'; }
   function moduleCard(id) {
     var b = E.BUILDINGS[id];
     return '<div class="card"><div class="row"><div><b>' + b.name + '</b> <span class="muted" data-bind="cnt:' + id + '"></span><div class="muted small">' + b.desc + '</div></div>' +
@@ -588,15 +594,58 @@
     return h;
   }
   function pStation() {
-    if (isWide()) return scoopBtn() + (E.wsOpen(S) ? pControls() + pModules() : pModules() + pControls());
+    if (isWide()) return (E.wsOpen(S) ? pControls() + pModules() : pModules() + pControls());
     var h = '<div class="chips seg" role="group" aria-label="Station view">' + [['mods', 'Modules'], ['con', 'Controls' + (S.oc.sys ? ' \u2022' : '') + (S.al.cur ? ' \u2022 alert' : '')]].map(function (v) {
       return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
     }).join('') + '</div>';
-    return h + (stView === 'con' ? pControls() : scoopBtn() + pModules());
+    return h + (stView === 'con' ? pControls() : pModules());
+  }
+  // ---------- v0.4.1.2 Salvage: tracker, parts, slots, passages, kits, Tide Frames ----------
+  function gearOpen() { return !!S.bayBuilt || E.wsOpen(S); }
+  function partsText(cost) { return Object.keys(cost).map(function (k) { return cost[k] + ' ' + E.SPARE[k].name; }).join(' + '); }
+  function buildReady() { for (var i = 0; i < E.BUILD_IDS.length; i++) if (E.buildCan(S, E.BUILD_IDS[i]).ok) return E.BUILD_IDS[i]; return null; }
+  function trackLines(id) {      // what you hold of each part the target needs, and where it drops
+    var c = E.buildCost(S, id);
+    return Object.keys(c).map(function (k) {
+      return '<div class="small">' + E.SPARE[k].name + ' <b>' + Math.min(S.sal.parts[k], c[k]) + ' / ' + c[k] + '</b> <span class="muted">drops at ' + E.DESTS[E.SPARE[k].dest].name + (E.destUnlocked(S, E.SPARE[k].dest) ? '' : ' (not open yet)') + '</span></div>';
+    }).join('');
+  }
+  function pTracker() {
+    var id = E.trackTarget(S);
+    if (!id) return '<div class="card muted small">Everything is built. Parts still pile up for later.</div>';
+    var b = E.BUILD[id], c = E.buildCost(S, id), have = 0, need = 0;
+    for (var k in c) { need += c[k]; have += Math.min(S.sal.parts[k], c[k]); }
+    return '<div class="card next"><div class="muted small">Next unlock</div><b>' + b.name + '</b><div class="small">' + b.fx + '</div>' +
+      '<div class="bar"><i style="width:' + Math.round(have / need * 100) + '%"></i></div>' + trackLines(id) + '</div>';
+  }
+  function buildCard(id) {
+    var b = E.BUILD[id], on = S.sal.gear.indexOf(id) >= 0, done = E.built(S, id);
+    var h = '<div class="card' + (done ? ' dimcard' : '') + '"><div class="row"><div><b>' + b.name + '</b>' + (done ? ' <span class="tag good">' + (b.kind === 'slot' ? (on ? 'fitted' : 'built') : 'built') + '</span>' : S.sal.bp[id] ? ' <span class="tag">blueprint: half price</span>' : '') +
+      '<div class="muted small">' + b.fx + '</div></div></div>';
+    if (!done) {
+      h += '<div class="row"><button type="button" class="btn slim go" data-act="gbuild" data-id="' + id + '" data-f="gb-' + id + '" data-can="gb:' + id + '">Build \u00b7 ' + partsText(E.buildCost(S, id)) + '</button>' +
+        (E.trackTarget(S) === id ? '<span class="tag">tracking</span>' : '<button type="button" class="pick mini" data-act="gtrack" data-id="' + id + '" data-f="gt-' + id + '">Track</button>') + '</div>';
+    } else if (b.kind === 'slot') {
+      h += '<button type="button" class="pick mini' + (on ? ' on' : '') + '" data-act="gslot" data-id="' + id + '" data-f="gs-' + id + '" aria-pressed="' + on + '">' + (on ? 'Take off' : 'Fit') + '</button>';
+    }
+    return h + '</div>';
+  }
+  function pSalvage() {
+    var h = '<h2>Salvage</h2>' + pTracker() + '<div class="card"><div class="row mats">' + E.SPARE_IDS.map(function (k) {
+      var d = E.SPARE[k].dest;
+      return '<div><small class="muted">' + E.SPARE[k].name + '</small><b data-bind="part:' + k + '"></b><small class="muted">' + E.DESTS[d].name + '</small><small class="muted" data-bind="stock:' + d + '"></small></div>';
+    }).join('') + '</div><div class="muted small">A good trip brings parts home: ' + E.SAL.take[0] + ' when sent by hand, ' + E.SAL.repeat + ' on Repeat, more on long runs. Each site restocks 1 every ' + Math.round(E.SAL.restock / 60) + ' minutes and holds ' + E.SAL.stock + '.</div></div>';
+    var n = E.slotCount(S), fitted = S.sal.gear.map(function (id) { return E.BUILD[id].name; });
+    h += '<div class="card"><b>Station slots</b> <span class="muted small">' + fitted.length + ' of ' + n + '</span><div class="small">' + (fitted.length ? fitted.join(' \u00b7 ') : 'Nothing fitted.') + '</div>' +
+      (n < 3 ? '<div class="muted small">Next slot at ring ' + E.SAL.slotRings[n] + '.</div>' : '') + '</div>';
+    [['pass', 'Passages'], ['frame', 'Tide Frames'], ['kit', 'Kits and trip gear'], ['slot', 'Station gear']].forEach(function (g) {
+      h += '<h2>' + g[1] + '</h2>' + E.BUILD_IDS.filter(function (id) { return E.BUILD[id].kind === g[0]; }).map(buildCard).join('');
+    });
+    return h;
   }
   function pGear() {
-    if (!E.wsOpen(S)) return '<div class="card dimcard muted small">Nothing to work on yet. Bring salvage home from a trip and the Workshop opens here.</div>';
-    return pWorkshop() + '<div class="card dimcard muted small">Room for gear slots, salvaged parts and destination passages. Not built yet.</div>';
+    if (!gearOpen()) return '<div class="card dimcard muted small">Nothing to work on yet. Build the Launch Bay and salvage starts coming home.</div>';
+    return (S.bayBuilt ? pSalvage() : '') + (E.wsOpen(S) ? pWorkshop() : '');
   }
 
   // ---------- v0.4.1.1: Home (only what is ready) and the ready strip under the hole ----------
@@ -631,13 +680,13 @@
   }
   function pHome() {
     dgCheck();
-    var h = E.wsOpen(S) ? '' : scoopBtn(), list = needs();
-    var mod = readyModule(), line = readyLine();
+    var h = '', list = needs();
+    var mod = readyModule(), line = readyLine(), gb = buildReady();
     if (list.length || S.sig.cur) {
       h += '<h2>Needs you</h2>' + (list.length ? '<div class="card warn">' + list.map(needRow).join('') + '</div>' : '') + (S.sig.cur ? sigCard() : '');
     }
-    if (mod || line) {
-      h += '<h2>Ready to buy</h2>' + (mod ? moduleCard(mod) : '');
+    if (mod || line || gb) {
+      h += '<h2>Ready to buy</h2>' + (gb ? buildCard(gb) : '') + (mod ? moduleCard(mod) : '');
       if (line) h += '<div class="card"><b>' + E.WS[line].name + '</b> <span class="muted small">Workshop level ' + (S.ws.lv[line] || 0) + '</span>' +
         '<button class="btn" data-act="wsbuy" data-id="' + line + '" data-can="ws:' + line + '" data-bind="wscost:' + line + '"></button></div>';
     }
@@ -648,7 +697,7 @@
       h += '</div>';
     }
     h += railsBtn();
-    if (!list.length && !S.sig.cur && !mod && !line) h += '<div class="card muted small">Nothing needs you. The station is running.</div>';
+    if (!list.length && !S.sig.cur && !mod && !line && !gb) h += '<div class="card muted small">Nothing needs you. The station is running.</div>';
     return h;
   }
   function pStrip() {
@@ -658,7 +707,7 @@
       '<div class="card"><div class="small muted">Trips</div><div class="small" data-bind="runl"></div>' + railsBtn() + '</div>' +
       '<div class="card' + (list.length ? ' warn' : '') + '"><div class="small muted">Alerts</div>' + (list.length ? list.map(needRow).join('') : '<div class="small muted">All quiet.</div>') + '</div></div>';
   }
-  function homeKey() { return [needs().map(function (n) { return n.k; }).join(), readyModule(), readyLine(), railsReady(), S.expeds.length, S.hull < 60, planOpen, logAll, xpOpen].join(); }
+  function homeKey() { return [needs().map(function (n) { return n.k; }).join(), buildReady(), JSON.stringify(S.sal.parts) + Object.keys(S.sal.built).join() + S.sal.gear.join() + S.sal.track, E.overLv(S), readyModule(), readyLine(), railsReady(), S.expeds.length, S.hull < 60, planOpen, logAll, xpOpen].join(); }
 
   // v0.3.10: bonded leads who are both home talk; a new exchange every few minutes of station time.
   function pChatter() {
@@ -755,7 +804,7 @@
     pickLead();
     var open = coverAt > Date.now();
     var h = '<div class="addons"><div class="cgrid">' +
-      '<div><button type="button" class="btn alt cbtn holdr" data-repair data-f="repair" data-help="repair">Hold to repair</button><div class="bar heat"><i data-bar="hull"></i></div><div class="small" data-bind="repair"></div>' + helpLine('repair') + '</div>' +
+      '<div><button type="button" class="btn alt cbtn holdr" data-repair data-f="repair" data-help="repair">Hold to repair</button><div class="bar heat"><i data-bar="hull"></i></div><div class="small" data-bind="rephold"></div>' + helpLine('repair') + '</div>' +
       '<div><button type="button" class="btn alt cbtn" data-act="vent" data-f="vent" data-can="vent" data-help="vent">Vent valve</button><div class="small" data-bind="vent"></div>' + helpLine('vent') + '</div>' +
       sw('night', 'Night lights', S.con.night) + sw('alert', 'Red alert', S.con.alert) + '</div>';
     h += '<div class="csec"><b class="small">Radio dial</b><div class="bar sig"><i data-bar="dial"></i></div>' +
@@ -993,7 +1042,7 @@
     S.xp.active.forEach(function (a) {
       var x = E.XP[a.id]; any = true;
       h += '<div class="card"><div class="row"><div><b>' + x.name + '</b><div class="muted small">Running. It keeps going while the app is closed.</div></div><div class="right small muted" data-bind="xpt:' + a.id + '"></div></div>' +
-        '<div class="bar"><i data-bar="xp:' + a.id + '"></i></div><div class="muted small" style="margin-top:6px">' + (x.unlock ? 'Unlocks: ' + E.UPGRADES[x.unlock].name : x.gain) + '</div></div>';
+        '<div class="bar"><i data-bar="xp:' + a.id + '"></i></div><div class="muted small" style="margin-top:6px">' + (x.unlock ? E.unlockText(x.unlock) : x.gain) + '</div></div>';
     });
     var open = E.XP_IDS.filter(function (id) { return E.xpVisible(S, id); });
     open.sort(function (a, b) { return (S.xp.done[a] ? 1 : 0) - (S.xp.done[b] ? 1 : 0); });      // new experiments first
@@ -1005,7 +1054,7 @@
         more = 'Level ' + (n + 2) + ': ' + k.label + ' ' + bonusPct(E.xpBonusAt(id, n)) + ' \u2192 <b>' + bonusPct(E.xpBonusAt(id, n + 1)) + '</b>';
         btn = '<button class="btn slim" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '" data-bind="xpcost:' + id + '"></button>';
       } else {
-        short = fmtTime(E.xpDuration(S, id)) + ' \u00b7 ' + (x.unlock ? E.UPGRADES[x.unlock].name : x.gain);
+        short = fmtTime(E.xpDuration(S, id)) + ' \u00b7 ' + (x.unlock ? E.unlockText(x.unlock) : x.gain);
         more = x.blurb;
         btn = '<button class="btn slim" data-act="xpstart" data-id="' + id + '" data-can="xp:' + id + '">Start \u00b7 ' + costH(x.cost) + '</button>';
       }
@@ -1250,6 +1299,11 @@
       '<button class="btn alt" data-act="tab" data-id="more">Back</button>';
   }
 
+  function fcText(i) {      // v0.4.1.2: will the hull hold there, and if not, for how long
+    var f = E.forecast(S, i);
+    if (f.holds) return 'hull holds';
+    return 'hull fails in ' + fmtTime(f.secs) + (f.over ? ' (past the Frame rating)' : '');
+  }
   function pOrbit() {
     var c = E.orbitCost(S), h = '';
     if (S.breach) h += '<div class="card bad"><b>Hull breach.</b> Production is at 30%. Supplies repair the hull; back off to slow the tides.</div>';
@@ -1267,6 +1321,8 @@
       '<div class="marks small muted" aria-hidden="true"><span>Farther</span><span>Closer</span></div>' +
       '<button class="btn alt" data-act="orbitset" data-f="oset" data-can="oset" data-bind="oset"></button></div>';
     h += '<div class="muted small" style="margin:4px 2px">Closer orbits run the station deeper in the hole\'s time well: more of the outside universe arrives per station-second. Yield is dilation cubed. The tides get harsher too.</div>';
+    if (E.overLv(S)) h += '<div class="card bad small"><b>Past the Frame rating.</b> Repairs cannot keep up: <span data-bind="fcnow"></span>. Holding Repair only buys time. While you are away the station backs out at ' + E.HULL.backAt + '% hull.</div>';
+    if (c) h += '<div class="small" style="margin:4px 2px" data-bind="fc"></div>';
     h += c ? '<button class="btn go" data-act="orbit" data-can="orbit">Move closer to ' + E.ORBITS[S.orbit + 1] + ' Rs \u00b7 ' + costH(c) + '</button>' : '<div class="card muted">You are as close as this station can go.</div>';
     h += '<button class="btn alt" data-act="back"' + (S.orbit <= 0 ? ' disabled' : '') + '>Back off one step (free)</button>';
     return h;
@@ -1427,7 +1483,7 @@
     h += '<div class="small muted">Destination</div><div class="chips">';
     E.DEST_IDS.forEach(function (id) {
       var d = E.DESTS[id], un = E.destUnlocked(S, id);
-      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Locked') + '</small>' + (un ? '<small data-bind="chip:' + id + '"></small>' : '') + '</button>';
+      h += '<button class="pick' + (sel.dest === id ? ' on' : '') + '" data-act="dest" data-id="' + id + '"' + (un ? '' : ' disabled') + '>' + d.name + '<small>' + (un ? d.desc : 'Needs the ' + (id === 'ring' ? 'Photon Ring' : 'Skirt') + ' passage (Gear)') + '</small>' + (un ? '<small data-bind="chip:' + id + '"></small>' : '') + '</button>';
     });
     h += '</div>';
     var lv = E.destLevel(S, sel.dest), pts = S.mast[sel.dest] || 0;
@@ -1441,18 +1497,21 @@
       var ok = home.indexOf(id) >= 0 && !E.leadBlock(S, id);
       return '<button class="pick' + (sel.lead === id ? ' on' : '') + '" data-act="lead" data-id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="background:' + E.CREW[id].color + '"></span>' + E.CREW[id].name + '<small>' + (ok ? Math.round(S.crew[id].fatigue) + '% tired' : E.leadBlock(S, id) && E.crewHome(S, id) ? 'not this run' : S.crew[id].status) + '</small></button>';
     }).join('') + '</div>';
-    h += '<div class="small muted" style="margin-top:12px">Gear (used up each trip)</div><div class="chips">' + E.GEAR_IDS.filter(function (id) { return E.KIT_IDS.indexOf(id) < 0; }).map(function (id) {
+    h += '<div class="small muted" style="margin-top:12px">Gear (used up each trip)</div><div class="chips">' + E.GEAR_IDS.filter(function (id) { return E.KIT_IDS.indexOf(id) < 0 && !E.needsBuild(S, id); }).map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '">' + g.name +
         '<small>' + costH(g.cost) + ' \u00b7 ' + Math.round(g.risk * 100) + '% risk</small></button>';
     }).join('') + '</div>';
-    h += E.kitsBanned(S) ? '<div class="small muted" style="margin-top:12px">No Kits challenge: kits are off this run.</div>' : '<div class="small muted" style="margin-top:12px">Kits</div><div class="kits">' + E.KIT_IDS.map(function (id) {
+    h += E.kitsBanned(S) ? '<div class="small muted" style="margin-top:12px">No Kits challenge: kits are off this run.</div>' : '<div class="small muted" style="margin-top:12px">Kits</div><div class="kits">' + E.KIT_IDS.filter(function (id) { return !E.needsBuild(S, id); }).map(function (id) {
       var g = E.GEAR[id];
       return '<button class="pick kit' + (sel[id] ? ' on' : '') + '" data-act="gear" data-id="' + id + '" aria-pressed="' + sel[id] + '" aria-label="' + g.name + ', ' + g.fx + '" title="' + g.name + ': ' + g.fx + '">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true">' + KIT_ICONS[id] + '</svg><b>' + KIT_SHORT[id] + '</b><small>' + g.fx + '</small><small data-bind="kit:' + id + '"></small></button>';
     }).join('') + '</div>';
+    var locked = E.GEAR_IDS.filter(function (id) { return E.needsBuild(S, id); });
+    if (locked.length) h += '<div class="muted small">Build on the Gear tab to unlock: ' + locked.map(function (id) { return E.GEAR[id].name; }).join(', ') + '.</div>';
     h += '<button class="pick rawbtn' + (sel.raw ? ' on' : '') + '" data-act="raw" aria-pressed="' + sel.raw + '">Raw run<small>No kits. +' + pct(E.RAW.risk) + ' risk. If they get stranded, the first radio log you clear pays ' + mk(amt('+' + fmt(E.rawPay(S)), 'research')) + '.</small></button>';
-    h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div>';
+    h += '<div class="small" style="margin-top:12px" data-bind="trip"></div><div class="small" style="margin-top:6px" data-bind="loot"></div><div class="muted small" data-bind="lootmods"></div><div class="muted small" data-bind="spare"></div>';
+    if (E.trackTarget(S)) h += '<div class="small muted">Next unlock: ' + E.BUILD[E.trackTarget(S)].name + ' (' + partsText(E.buildCost(S, E.trackTarget(S))) + ').</div>';
     if (sel.lead && S.crew[sel.lead].fatigue > 70) h += '<div class="small" style="margin-top:6px;color:var(--warn)">Vik: "' + E.CREW[sel.lead].name + ' should be in bed."</div>';
     if (S.expeds.length >= E.bayCap(S)) h += '<div class="small muted" style="margin-top:6px">The launch rail is busy.</div>';
     if (!E.riskUnknown(S, sel.dest)) h += '<div class="small muted" style="margin-top:6px">Sent by hand, ' + E.beatTimes(sel.dest, selLen()).length + ' calls come in on the way. Good ones add to the haul; skipping costs nothing.</div>';
@@ -1686,7 +1745,7 @@
   }
 
   // ---------- actions ----------
-  var BUYS = ['reroll', 'signal', 'echo', 'wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'fire', 'rescue'];
+  var BUYS = ['reroll', 'signal', 'echo', 'wsbuy', 'wspick', 'buy', 'upg', 'orbit', 'orbitset', 'bay', 'ring', 'micro', 'opstart', 'xpstart', 'tuneall', 'next', 'launch', 'fire', 'rescue', 'gbuild', 'gslot', 'gtrack'];
   function syncLite() { if (scene && appliedLite !== S.set.lite) { appliedLite = S.set.lite; scene.setLite(appliedLite); } }
   function act(a, el) {
     var id = el.getAttribute('data-id'), r;
@@ -1701,7 +1760,6 @@
       case 'planopen': planOpen = !planOpen; break;
       case 'logall': logAll = !logAll; break;
       case 'xpinfo': xpOpen = xpOpen === id ? '' : id; break;
-      case 'scoop': E.scoop(S); refresh(); return;
       case 'pw': r = E.movePower(S, id, +el.getAttribute('data-d')); buzz(); break;
       case 'pweven': r = E.evenPower(S); break;
       case 'echo': r = E.buyEcho(S, id); break;
@@ -1716,6 +1774,9 @@
       case 'orbit': r = E.orbitCloser(S); sel.orbit = null; break;
       case 'back': r = E.orbitBack(S); sel.orbit = null; break;
       case 'bay': r = E.buildBay(S); break;
+      case 'gbuild': r = E.buildGear(S, id); buzz(); break;
+      case 'gtrack': r = E.setTrack(S, id); break;
+      case 'gslot': r = E.toggleSlot(S, id); break;
       case 'hullkit': r = E.useHullKit(S); break;
       case 'dest': sel.dest = id; break;
       case 'len': sel.len = +id; break;

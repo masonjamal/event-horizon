@@ -16,7 +16,9 @@ const milestones = {}; const mark = (k) => { if (milestones[k] === undefined) mi
 let sessLen = 0;
 function botSecond(sec) {
   if (process.env.ACT) active();   // v0.3.13.1: ACT=1 taps the screen, answers alerts and posts leads; ACT=2 also leans power to the Labs
-  if (sec < 240 && s.clock < 600) for (let i = 0; i < 3; i++) EH.scoop(s);
+  // v0.4.1.2: build salvage in tracker order; fit Cargo Sled, then Strangelet Bottle when a third slot opens
+  for (const id of EH.BUILD_IDS) if (EH.buildCan(s, id).ok) { EH.buildGear(s, id); mark('got ' + id); }
+  if (process.env.SLOTS) { s.sal.gear = process.env.SLOTS.split(',').filter(x => EH.built(s, x)).slice(0, EH.slotCount(s)); }
   for (let g = 0; g < 8; g++) {
     let pick = 'collector';
     if (s.bld.lab < Math.floor(s.bld.collector / 3) + 1 && s.bld.collector >= 3) pick = 'lab';
@@ -27,9 +29,9 @@ function botSecond(sec) {
   for (const id of EH.XP_IDS) if (EH.xpCanStart(s, id).ok) EH.startExperiment(s, id);
   if (s.ev.pending) { const cs = EH.eventChoices(s).filter(c => c.can); const c = cs[Math.floor(rng() * cs.length)]; if (c) EH.chooseEvent(s, c.id, rng); }
   if (s.flags.signal && !s.bayBuilt) EH.buildBay(s);
-  if (s.hull > 70 && process.env.ORBIT !== 'far') EH.orbitCloser(s);
+  if (s.hull > 70 && process.env.ORBIT !== 'far' && s.orbit + 1 < EH.ORBITS.length && !EH.overLv(s, s.orbit + 1)) EH.orbitCloser(s);
   if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
-    for (const d of EH.DEST_IDS.filter(d => EH.destUnlocked(s, d)).reverse()) {
+    for (const d of destOrder()) {
       const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && !EH.leadBlock(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
       // v0.3.12.1: LEN=long sends the longest run mastery allows (LEN=away only as the session ends); ORBIT=far stays at the start orbit
       const lv = process.env.LEN === 'long' || (process.env.LEN === 'away' && sec > sessLen - 30) ? EH.destLevel(s, d) : 0;
@@ -46,6 +48,13 @@ function botSecond(sec) {
   deep();
 }
 let alerts = 0, fellAt = 0;
+function destOrder() {      // go where the tracked unlock's missing part drops, else the farthest open place
+  const open = EH.DEST_IDS.filter(d => EH.destUnlocked(s, d)).reverse(), t = EH.trackTarget(s);
+  if (!t) return open;
+  const c = EH.buildCost(s, t), short = k => (c[k] || 0) - s.sal.parts[k];
+  const want = EH.SPARE_IDS.filter(k => short(k) > 0).sort((a, b) => short(b) - short(a)).map(k => EH.SPARE[k].dest).filter(d => open.includes(d) && s.sal.stock[d] >= 1);
+  return want.concat(open.filter(d => !want.includes(d)));
+}
 function active() {
   EH.touch(s); if (s.al.cur && EH.answerAlert(s).ok) alerts++;
   if (s.clock % 60 === 0) {

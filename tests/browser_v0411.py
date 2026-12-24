@@ -27,14 +27,14 @@ async def main():
         over="(()=>{const d=document.documentElement;return d.scrollWidth-d.clientWidth})()"
         # new save
         g,errs=await open_(390,844,True); await clear(g)
-        check('new save: home tab, scoop, quiet card', await g.locator('#nav button.on').get_attribute('data-id')=='home' and await g.locator('.scoop').count()==1)
+        check('new save: home tab, no scoop button', await g.locator('#nav button.on').get_attribute('data-id')=='home' and await g.locator('.scoop').count()==0)
         check('new save: trips/gear/deep locked', await g.locator('#nav button:disabled').count()==3)
         await g.screenshot(path=SHOTS+'/new.png')
-        for _ in range(12): await g.click('.scoop'); 
+        await ev(g,'__EH.S.res.energy=100')
         await g.wait_for_timeout(900)
         check('new save: build offered on Home', await g.locator('#panel [data-act=buy]').count()==1)
         await g.click('#panel [data-act=buy]'); await g.wait_for_timeout(600)
-        check('new save: bought from Home', await ev(g,'__EH.S.bld.collector')==1)
+        check('new save: bought from Home', await ev(g,'__EH.S.bld.collector')>=2 or await ev(g,'__EH.S.bld.lab+__EH.S.bld.farm')>=1)
         check('new: no errors', not errs, errs[:4])
         # phone late game
         g,errs=await open_(390,844,True); await clear(g); await ev(g,SETUP)

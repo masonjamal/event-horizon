@@ -35,10 +35,6 @@ h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: v
 .btn.alt { background: transparent; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn.slim { width: auto; min-height: 40px; padding: 8px 12px; margin-top: 0; }
-.scoop { width: 100%; min-height: 76px; border-radius: 18px; border: 1px solid #7a4a1a; font: inherit; font-size: 19px; font-weight: 700; color: #1b1004;
-  background: radial-gradient(circle at 50% 120%, #ffcf7a, var(--accent)); cursor: pointer; }
-.scoop span { display: block; font-size: 13px; font-weight: 600; opacity: .75; }
-.scoop:active { transform: scale(.985); }
 
 .bar { height: 8px; border-radius: 6px; background: #0c0a14; border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent2); transition: width .25s linear; }
@@ -98,7 +94,7 @@ textarea { width: 100%; min-height: 90px; background: #0c0a14; color: var(--text
 .btn.choice { text-align: left; } .btn.choice b { font-weight: 650; }
 @media (prefers-reduced-motion: no-preference) { .evbtn { animation: evglow 2.4s ease-in-out 5; } }
 @keyframes evglow { 50% { box-shadow: 0 0 14px rgba(255, 157, 61, .5); } }
-@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .btn:active:not(:disabled), .scoop:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .btn:active:not(:disabled) { transform: none; } }
 
 .stats.big { margin-top: 12px; } .stats.big .stat b { font-size: 22px; }
 .statcard { border-color: var(--accent2); padding: 16px; }
