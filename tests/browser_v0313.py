@@ -30,7 +30,7 @@ async def main():
             t = f'{w}x{h}: '; errs = []
             ctx, g = await page_at(b, errs, w, h); ev = g.evaluate
             check(t + 'bridge on', await bridged(g))
-            check(t + 'version', await g.inner_text('#ver') == 'v0.3.13.1')
+            check(t + 'version', await g.inner_text('#ver') == 'v0.3.13.2')
             third = w / 3
             for sel, i in (('#colL .half, #colL .sta', 0), ('#top, #res, #stage, #colM', 1), ('#colR .half, #colR .sta', 2)):
                 bs = await ev(BOX, sel)
@@ -79,7 +79,7 @@ async def main():
             t = f'{w}x{h}: '; errs = []
             ctx, g = await page_at(b, errs, w, h, touch)
             check(t + 'no bridge', not await bridged(g))
-            check(t + 'no bridge setting or label', await g.evaluate("!document.querySelector('[data-act=setbridge]')&&getComputedStyle(document.getElementById('cmd')).display==='none'"))
+            check(t + 'no bridge setting; Command label shows', await g.evaluate("!document.querySelector('[data-act=setbridge]')&&getComputedStyle(document.getElementById('cmd')).display!=='none'"))
             check(t + 'no errors', not errs, errs)
             await ctx.close()
         for w, h in ((5120, 1440), (5120, 1300), (3840, 1000), (3413, 930)):

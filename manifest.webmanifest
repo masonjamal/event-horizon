@@ -5,7 +5,6 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#07060d",
   "theme_color": "#07060d",
   "categories": ["games"],

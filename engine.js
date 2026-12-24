@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.13.1';
+  var GAME_VERSION = '0.3.13.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -393,9 +393,9 @@
       con: { night: false, alert: false, ping: 0, used: false },   // v0.3.9.3c Console switches (ping = station clock when the sonar is ready)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       tut: { seen: {} },                // tutorial tips already dismissed
-      pw: { energy: 2, research: 2, supplies: 2 },        // v0.3.13.1 power cells
-      post: { energy: null, research: null, supplies: null },   // v0.3.13.1 who is posted where
-      al: { cur: null, act: 0, hot: 0, idle: 0, n: 0 },   // v0.3.13.1 alerts
+      pw: { energy: 2, research: 2, supplies: 2 },        // v0.3.13.2 power cells
+      post: { energy: null, research: null, supplies: null },   // v0.3.13.2 who is posted where
+      al: { cur: null, act: 0, hot: 0, idle: 0, n: 0 },   // v0.3.13.2 alerts
       words: W.fresh(),                 // v0.3.10: line picker memory, mystery thread progress, raw runs in a row
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
@@ -448,7 +448,7 @@
   function wsBonus(s, line) { return WS[line].per * wsEff(s.ws.lv[line] || 0); }
   function ocMult(s, sys) { return s.oc.sys === sys ? (s.oc.heat > 100 ? OC.pushBoost : OC.boost) : 1; }
 
-  // v0.3.13.1 The Bridge part 2: three stations. Power = 6 cells split between them (2 each = normal, +-10% per cell, even trade).
+  // v0.3.13.2 The Bridge part 2: three stations. Power = 6 cells split between them (2 each = normal, +-10% per cell, even trade).
   // A lead posted to a station adds a little while they are home. Neither one moves prices or trip pay (see output()).
   var PW = { even: 2, max: 4, step: 0.1 };
   var POST = { bonus: 0.05 };
@@ -503,7 +503,7 @@
     var p = alertPay(s); gain(s, c.sys, p); s.al.cur = null;
     return ok('Fixed: ' + c.text.toLowerCase() + '. +' + (p >= 1e6 ? p.toExponential(2) : Math.round(p)) + ' ' + c.sys + '.');
   }
-  function migrateStations(s) {      // v0.3.13.1: new fields, no schema bump; junk is repaired
+  function migrateStations(s) {      // v0.3.13.2: new fields, no schema bump; junk is repaired
     var w = s.pw || {}, sum = 0, good = true, seen = {};
     STATION_IDS.forEach(function (k) { var v = w[k]; if (!(v >= 0 && v <= PW.max && v % 1 === 0)) good = false; else sum += v; });
     if (!good || sum !== PW.even * 3) s.pw = { energy: PW.even, research: PW.even, supplies: PW.even };

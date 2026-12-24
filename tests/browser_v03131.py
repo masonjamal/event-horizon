@@ -1,4 +1,4 @@
-"""v0.3.13.1 The Bridge part 2 and mute: stations, alerts, instruments at phone to 7680x1440. Usage: python3 tests/browser_v03131.py"""
+"""v0.3.13.2 The Bridge part 2 and mute: stations, alerts, instruments at phone to 7680x1440. Usage: python3 tests/browser_v03131.py"""
 import asyncio, os
 exec(open(os.path.dirname(os.path.abspath(__file__)) + '/browser_v0313.py').read().split('async def main():')[0].replace('PORT = 8831', 'PORT = 8833'))
 SIZES = ((360, 740, True), (390, 844, True), (412, 915, True), (1280, 720, False), (1920, 1080, False), (2560, 1440, False), (5120, 1440, False), (7680, 1440, False))

@@ -477,3 +477,20 @@ body.alerting::after { content: ''; position: fixed; inset: 0; z-index: 29; poin
 .goal .bar { margin: 8px 0; }
 body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .stn .glyph *, .radar .sweep, body.alerting::after { animation: none !important; } }
+
+/* v0.3.13.2: a phone on its side. Nav rail on the left, the window and resources stay put, everything else scrolls on the right. */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px) and (max-width: 999px) and (pointer: coarse) {
+  :root { --rail: calc(60px + env(safe-area-inset-left, 0px)); --lw: 42vw; }
+  #nav { top: 0; right: auto; width: var(--rail); grid-template-columns: 1fr; grid-template-rows: repeat(6, 1fr); padding: 0 0 var(--safe-b) env(safe-area-inset-left, 0px); }
+  #nav button { min-height: 0; padding: 0; justify-content: center; font-size: 10px; }
+  #nav button .badge, #nav button.ready::after { top: 4px; right: 8px; }
+  #app { max-width: none; margin: 0; padding: calc(6px + var(--safe-t)) calc(10px + env(safe-area-inset-right, 0px)) calc(12px + var(--safe-b)) calc(var(--rail) + var(--lw) + 18px); }
+  #top, #stage, #res { position: fixed; left: calc(var(--rail) + 8px); width: var(--lw); box-sizing: border-box; }
+  #top { top: var(--safe-t); }
+  #netdot { display: none; }
+  #stage { top: calc(38px + var(--safe-t)); bottom: calc(90px + var(--safe-b)); }
+  #scene { height: 100%; }
+  #res { top: auto; bottom: var(--safe-b); margin: 0; z-index: 4; }
+  #tip, body.hastip #tip { left: calc(var(--rail) + var(--lw) + 18px); right: 8px; bottom: calc(6px + var(--safe-b)); margin: 0; max-height: 60vh; }
+  #toast, body.hastip #toast { left: calc(var(--rail) + var(--lw) / 2 + 8px); bottom: calc(96px + var(--safe-b)); }
+}
