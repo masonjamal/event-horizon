@@ -1792,6 +1792,27 @@
   window.addEventListener('pointercancel', function () { uiDrag = false; });
   window.addEventListener('resize', applyUi);
 
+  // v0.3.14.1: a phone on its side, in the installed app, goes truly full screen so the camera side is not a black bar.
+  // Android only allows that from a tap. Upright goes back to normal. Swiping out is respected until the next turn.
+  (function () {
+    if (!window.matchMedia || !document.documentElement.requestFullscreen) return;
+    var side = matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
+    var app = matchMedia('(display-mode: standalone)').matches;      // read once: full screen changes the display mode
+    var mine = false, done = false;
+    document.addEventListener('click', function () {
+      if (!app || done || !side.matches || document.fullscreenElement) return;
+      var p = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      if (p && p.then) p.then(function () { mine = done = true; }, function () {});
+    }, true);
+    function turned() {
+      if (side.matches) return;
+      done = false;
+      if (mine && document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      mine = false;
+    }
+    if (side.addEventListener) side.addEventListener('change', turned); else side.addListener(turned);
+  })();
+
   // v0.3.13.1: alerts come more often while you are actually playing
   var lastTouch = 0;
   function activity() { var n = Date.now(); if (S && n - lastTouch > 5000) { lastTouch = n; E.touch(S); } }
