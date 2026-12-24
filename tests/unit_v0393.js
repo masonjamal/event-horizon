@@ -18,5 +18,5 @@ var m = E.deserialize(E.serialize(old)); ck('pre-tutorial save: off', m.set.tut 
 var n = E.newState(); n.tut.seen.welcome = true; var r = E.deserialize(E.serialize(n));
 ck('on and dismissed both survive reload', r.set.tut === true && r.tut.seen.welcome === true);
 var full = E.newState(); Object.assign(full.flags, { signal: true, firstStrand: true, xpIntro: true, deep: true }); full.trips.debris = 1;
-ck('guide hides later systems, then shows them', T.guide(E.newState(), E).length === 4 && T.guide(full, E).length === 9);
+ck('guide hides later systems, then shows them', T.guide(E.newState(), E).length === 4 && T.guide(full, E).length === 10);
 process.exit(fails ? 1 : 0);

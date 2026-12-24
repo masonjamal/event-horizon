@@ -6,7 +6,7 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
 
   var VERSION = 5;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.3.13';
+  var GAME_VERSION = '0.3.13.1';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -393,6 +393,9 @@
       con: { night: false, alert: false, ping: 0, used: false },   // v0.3.9.3c Console switches (ping = station clock when the sonar is ready)
       auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       tut: { seen: {} },                // tutorial tips already dismissed
+      pw: { energy: 2, research: 2, supplies: 2 },        // v0.3.13.1 power cells
+      post: { energy: null, research: null, supplies: null },   // v0.3.13.1 who is posted where
+      al: { cur: null, act: 0, hot: 0, idle: 0, n: 0 },   // v0.3.13.1 alerts
       words: W.fresh(),                 // v0.3.10: line picker memory, mystery thread progress, raw runs in a row
       set: defaultSettings()            // v0.3.1: haptics, hold speed, lite scene, number format, buy quantity, folded sections
     };
@@ -445,6 +448,74 @@
   function wsBonus(s, line) { return WS[line].per * wsEff(s.ws.lv[line] || 0); }
   function ocMult(s, sys) { return s.oc.sys === sys ? (s.oc.heat > 100 ? OC.pushBoost : OC.boost) : 1; }
 
+  // v0.3.13.1 The Bridge part 2: three stations. Power = 6 cells split between them (2 each = normal, +-10% per cell, even trade).
+  // A lead posted to a station adds a little while they are home. Neither one moves prices or trip pay (see output()).
+  var PW = { even: 2, max: 4, step: 0.1 };
+  var POST = { bonus: 0.05 };
+  var STATION_IDS = ['energy', 'research', 'supplies'];
+  var STATIONS = { energy: { name: 'Reactor', feeds: 'Collectors' }, research: { name: 'Labs', feeds: 'Lab Modules' }, supplies: { name: 'Garden', feeds: 'Hydroponics' } };
+  function pwMult(s, k) { return wsOpen(s) ? 1 + (s.pw[k] - PW.even) * PW.step : 1; }
+  function posted(s, k) { var id = s.post[k]; return !!id && wsOpen(s) && crewHome(s, id); }      // staffed right now
+  function stationMult(s, k) { return pwMult(s, k) * (posted(s, k) ? 1 + POST.bonus : 1); }
+  function movePower(s, k, dir) {
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (STATION_IDS.indexOf(k) < 0) return no('No such station.');
+    var up = dir > 0, others = STATION_IDS.filter(function (o) { return o !== k; });
+    if (up ? s.pw[k] >= PW.max : s.pw[k] <= 0) return no(up ? STATIONS[k].name + ' is at full power.' : STATIONS[k].name + ' has no power left to give.');
+    // power comes from whichever other station has the most, and goes to whichever has the least
+    others.sort(function (a, b) { return up ? s.pw[b] - s.pw[a] : s.pw[a] - s.pw[b]; });
+    var o = others[0];
+    s.pw[k] += up ? 1 : -1; s.pw[o] += up ? -1 : 1; s.flags.firstPower = true;
+    return ok();
+  }
+  function evenPower(s) { STATION_IDS.forEach(function (k) { s.pw[k] = PW.even; }); return ok('Power split evenly.'); }
+  function postLead(s, k, id) {      // the same lead again takes them off the post
+    if (!wsOpen(s)) return no('Not available yet.');
+    if (STATION_IDS.indexOf(k) < 0 || !CREW[id]) return no('No such post.');
+    if (s.post[k] === id) { s.post[k] = null; return ok(CREW[id].name + ' is off the ' + STATIONS[k].name + '.'); }
+    if (!crewHome(s, id)) return no(CREW[id].name + ' is not home.');
+    STATION_IDS.forEach(function (o) { if (s.post[o] === id) s.post[o] = null; });
+    s.post[k] = id; s.flags.firstPost = true;
+    return ok(CREW[id].name + ' is posted to the ' + STATIONS[k].name + '.');
+  }
+
+  // Alerts: one at a time, never while away, no penalty for missing one. Often while you play (every 6-10 min of it),
+  // about once or twice a day while the game just sits open. Own counters, so no other dice rolls shift.
+  var ALERT = { every: [360, 600], hold: 180, idleEvery: [43200, 72000], idleHold: 1200, active: 300, mins: 1, floor: 10 };
+  var ALERT_TEXT = { energy: ['Coolant spike', 'Loose plasma line', 'Scoop out of line'], research: ['Sample jam', 'Sensor drift', 'Cold store warning'], supplies: ['Water line leak', 'Grow lamp flicker', 'Seed tray stuck'] };
+  function touch(s) { s.al.hot = s.clock + ALERT.active; }      // the UI calls this when the player does something
+  function spread(n, r) { return r[0] + (n * 7919 + 311) % (r[1] - r[0]); }
+  function raiseAlert(s, hold) {
+    var n = s.al.n++, sys = STATION_IDS[(n + Math.floor(n / 3)) % 3];
+    s.al.cur = { sys: sys, text: ALERT_TEXT[sys][n % 3], exp: s.clock + hold };
+    s.al.act = 0; s.al.idle = s.clock + spread(n + 1, ALERT.idleEvery);
+  }
+  function alertTick(s, h, live) {
+    if (s.al.cur && s.clock >= s.al.cur.exp) s.al.cur = null;
+    if (!live || !wsOpen(s) || s.al.cur) return;
+    if (s.clock < s.al.hot) { s.al.act += h; if (s.al.act >= spread(s.al.n, ALERT.every)) raiseAlert(s, ALERT.hold); }
+    else if (!s.al.idle) s.al.idle = s.clock + spread(s.al.n, ALERT.idleEvery);
+    else if (s.clock >= s.al.idle) raiseAlert(s, ALERT.idleHold);
+  }
+  function alertPay(s) { return s.al.cur ? minutesOf(s, s.al.cur.sys, ALERT.mins, ALERT.floor) : 0; }
+  function answerAlert(s) {
+    var c = s.al.cur; if (!c || s.clock >= c.exp) return no('That alert has passed.');
+    var p = alertPay(s); gain(s, c.sys, p); s.al.cur = null;
+    return ok('Fixed: ' + c.text.toLowerCase() + '. +' + (p >= 1e6 ? p.toExponential(2) : Math.round(p)) + ' ' + c.sys + '.');
+  }
+  function migrateStations(s) {      // v0.3.13.1: new fields, no schema bump; junk is repaired
+    var w = s.pw || {}, sum = 0, good = true, seen = {};
+    STATION_IDS.forEach(function (k) { var v = w[k]; if (!(v >= 0 && v <= PW.max && v % 1 === 0)) good = false; else sum += v; });
+    if (!good || sum !== PW.even * 3) s.pw = { energy: PW.even, research: PW.even, supplies: PW.even };
+    var q = s.post || {}, post = {};
+    STATION_IDS.forEach(function (k) { var id = CREW_IDS.indexOf(q[k]) >= 0 && !seen[q[k]] ? q[k] : null; if (id) seen[id] = true; post[k] = id; });
+    s.post = post;
+    var a = s.al && typeof s.al === 'object' ? s.al : {}, c = a.cur;
+    function num(v) { return v > 0 && isFinite(v) ? v : 0; }
+    s.al = { cur: c && STATION_IDS.indexOf(c.sys) >= 0 && num(c.exp) ? { sys: c.sys, text: String(c.text || ALERT_TEXT[c.sys][0]), exp: Math.min(c.exp, s.clock + ALERT.idleHold) } : null,
+      act: num(a.act), hot: Math.min(num(a.hot), s.clock + ALERT.active), idle: num(a.idle), n: Math.floor(num(a.n)) };
+  }
+
   function rates(s) {
     var y = yieldMult(s);
     var pen = s.breach ? 0.3 : 1;
@@ -456,6 +527,7 @@
     em *= (1 + wsBonus(s, 'scoop')) * all * (1 + pf.add.energy) * (1 + pf.bad.energy) * ocMult(s, 'energy') * (s.con.night ? 1 - CON.nightEnergy : 1);
     rm *= (1 + wsBonus(s, 'lens')) * all * (1 + pf.add.research) * ocMult(s, 'research');
     sm *= all * (1 + pf.add.supplies) * (1 + pf.bad.supplies) * ocMult(s, 'supplies');
+    em *= stationMult(s, 'energy'); rm *= stationMult(s, 'research'); sm *= stationMult(s, 'supplies');
     var vikHome = crewHome(s, 'vik');
     var drain = stress(radius(s)) * (has(s, 'shield') ? 0.5 : 1) * (has(s, 'cryo') ? 0.75 : 1) * (1 - xpBonus(s, 'hawk')) * (1 + perk(s, 'hullStress')) * (1 - Math.min(0.5, pf.add.guard)) * (1 + pf.bad.stress);
     if (s.oc.sys && s.oc.heat > 100) drain += OC.drain * (s.oc.heat - 100) / (OC.max - 100);      // pushing past the limit
@@ -476,7 +548,7 @@
   }
   // v0.3.8.1: THE scaling helper. "N minutes of current output" of energy, research or supplies, never below floor.
   // An overclock or a breach never moves it, so neither can be used to buy cheap or cash in big.
-  function output(s, res) { return rates(s)[res] / ocMult(s, res) / (s.breach ? 0.3 : 1); }
+  function output(s, res) { return rates(s)[res] / ocMult(s, res) / stationMult(s, res) / (s.breach ? 0.3 : 1); }
   function minutesOf(s, res, mins, floor) { return big(Math.ceil(Math.max(floor || 0, output(s, res) * mins * 60))); }
 
   function buildingCost(s, id) {
@@ -1801,6 +1873,7 @@
     function a(who, text, go) { return { who: who, text: text, go: go }; }
     var i, id;
     if (s.breach) return a('Vik', 'Hull is breached. Hold Repair, or use the patch kit.', 'orbit');
+    if (s.al.cur) return a('Vik', 'Alert at the ' + STATIONS[s.al.cur.sys].name + '. Answer it on its station.', 'con');
     for (i = 0; i < s.strand.length; i++) if (!s.strand[i].rescue) return a('Rook', CREW[s.strand[i].crew].name + ' is stranded. Send a rescue.', 'trips');
     if (s.ev.pending) return a('Vik', 'Something is drifting in. Tap the banner.', null);
     if (s.hull < 60) return a('Vik', 'Hull is at ' + Math.round(s.hull) + '%. Hold Repair, or back off a step.', 'con');
@@ -2007,6 +2080,7 @@
     opTick(s);
     sigTick(s);
     eventTick(s, h, rng, live !== false);
+    alertTick(s, h, live !== false);
     triggers(s);
   }
 
@@ -2077,6 +2151,7 @@
     migrateAuto(s);
     migrateSig(s);
     migrateCon(s);
+    migrateStations(s);
     var om = o.mast && typeof o.mast === 'object' ? o.mast : null, mast = {};
     DEST_IDS.forEach(function (id) {      // v0.3.12.1: an older save is credited its past trips, up to the first level
       var v = Math.floor(Number(om ? om[id] : Math.min(LONG.need[1], (s.trips && s.trips[id]) || 0)));
@@ -2125,6 +2200,7 @@
   }
 
   var API = {
+    PW: PW, POST: POST, STATIONS: STATIONS, STATION_IDS: STATION_IDS, ALERT: ALERT, pwMult: pwMult, posted: posted, stationMult: stationMult, movePower: movePower, evenPower: evenPower, postLead: postLead, touch: touch, alertPay: alertPay, answerAlert: answerAlert,
     BEAT: BEAT, beatOpen: beatOpen, beatsWaiting: beatsWaiting, beatQueue: beatQueue, beatSeq: beatSeq, beatCost: beatCost, beatMult: beatMult, beatRight: beatRight, beatPick: beatPick, findExped: findExped, beatLanes: beatLanes,
     LONG: LONG, destLevel: destLevel, orbitTime: orbitTime, tripDur: tripDur, payK: payK, tripExtra: tripExtra, tripCost: tripCost, beatTimes: beatTimes,
     CON: CON, repairCost: repairCost, handRepair: handRepair, vent: vent, setSwitch: setSwitch, ping: ping, dialSpot: dialSpot, dialStrength: dialStrength, dialLocked: dialLocked, dialLock: dialLock, advise: advise,

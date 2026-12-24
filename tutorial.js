@@ -7,6 +7,8 @@
   var TIPS = [
     { id: 'breach', title: 'Hull breach', when: function (s) { return s.breach; },
       text: 'Production is at 30% until the hull is back to 30. Supplies repair it on their own. Use Patch the hull on the Orbit tab, or back off a step.' },
+    { id: 'alert', title: 'An alert', when: function (s) { return !!s.al.cur; },
+      text: 'A station needs a hand, Command. Press the orange button on that station (Engineering, or the Console view on a phone) for a small bonus. Miss it and nothing happens.' },
     { id: 'stranded', title: 'Someone is stranded', when: function (s) { return s.strand.length > 0; },
       text: 'Go to Trips and send a rescuer. Tune in the radio logs first: it lowers the risk. Nobody is lost for good, they drift home eventually.' },
     { id: 'welcome', title: 'Welcome aboard', when: function () { return true; }, done: function (s) { return s.bld.collector > 0; },
@@ -43,6 +45,10 @@
       text: 'Tap the banner to look. There is always a free choice, and ignoring it costs nothing.' },
     { id: 'workshop', title: 'Workshop open', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstWorkshop; },
       text: 'Trip salvage buys Workshop levels (Station tab). Each level lets you pick one of three parts. Three with the same tag give a set bonus.' },
+    { id: 'posts', title: 'Man the stations', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstPost; },
+      text: 'Post a lead who is home to the Reactor, Labs or Garden for +5% there. They keep the post: it goes dark while they are out and lights again when they are back.' },
+    { id: 'power', title: 'Power knobs', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.flags.firstPower; },
+      text: 'Each station has a power knob. Plus gives it 10% more and takes it from another. Change it whenever you like; it holds while you are away.' },
     { id: 'console2', title: 'New Console controls', when: function (s, E) { return E.wsOpen(s); }, done: function (s) { return !!s.con.used; },
       text: 'On the Console: hold to repair, flip the cover and launch every free rail at once, turn the radio dial, ask the intercom, and more. Tap "What do these do?" there, or hover with your pen.' },
     { id: 'experiment', title: 'Experiments', when: function (s) { return !!s.flags.xpIntro; }, done: function (s) { return !!s.flags.firstExperiment; },
@@ -69,7 +75,7 @@
   // How to play: basics always, later systems only once found (no spoilers).
   function guide(s, E) {
     var g = [
-      ['The goal', 'Keep the station growing at the edge of the black hole, and find out what is out there. There is no way to lose your save by playing.'],
+      ['The goal', 'You are Command, back at home base. Keep your station growing at the edge of the black hole, and find out what is out there. There is no way to lose your save by playing.'],
       ['Energy, research, supplies', 'Energy builds modules (Plasma Collectors make it). Labs make research, which pays for Faculty upgrades. Hydroponics makes supplies, which repair the hull. Modules get big jumps at 25, 50 and 100 of a kind.'],
       ['Orbit and hull', 'Closer orbits produce more and wear the hull faster. Trips get quicker up close, but radio is slower and the Skirt is riskier. Repairs use supplies. At zero hull, production drops to 30% until repairs reach 30. Backing off is free.'],
       ['Away time', 'The station keeps working while the app is closed, up to 12 hours. Random events only happen while you are playing. Disk flares and tidal swells are only weather, and Station hum (More) is off until you turn it on.']
@@ -77,6 +83,7 @@
     if (s.flags.signal) g.push(['Trips and crew', 'Build the Launch Bay, then send a lead on an expedition. Each crew member has a different strength. Gear and kits lower risk or raise the haul. Strangelets come from trips and events, not from modules. Ships fly out gold and come home green.']);
     if (s.strand.length || s.flags.firstStrand) g.push(['Rescues', 'A stranded crew member needs a rescuer. Tuning in their radio logs lowers the risk. If nobody goes, they drift home in the end.']);
     if (E.sigOpen(s)) g.push(['Radio and the diary', 'Radio messages change with where the crew are, the hull and how close you orbit. Parts of a longer story are kept on The hole\'s diary tab once tuned in. The hole also notes how you play.']);
+    if (E.wsOpen(s)) g.push(['Stations, power and alerts', 'Six power cells are split between the Reactor, Labs and Garden: each cell above or below two is 10% more or less output. A posted lead adds 5% while home. Neither changes prices or trip pay. Alerts show up mostly while you play; answering pays about a minute of that station, and missing one costs nothing.']);
     if (E.wsOpen(s)) g.push(['Workshop and Console', 'Salvage buys Workshop levels and parts. The Console can push one system harder for a while. It also has switches for repairs, radio and crew comfort, and a launch switch that sends every free rail on its last trip.']);
     if (s.flags.xpIntro) g.push(['Experiments', 'Timed projects on the Station tab. Each unlocks a bigger upgrade.']);
     if (s.flags.deep) g.push(['The Deep', 'Rings and Open Problems are permanent progress. Pin one with the star to see how long until you can afford it.']);

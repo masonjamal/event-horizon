@@ -30,7 +30,7 @@ async def main():
             t = f'{w}x{h}: '; errs = []
             ctx, g = await page_at(b, errs, w, h); ev = g.evaluate
             check(t + 'bridge on', await bridged(g))
-            check(t + 'version', await g.inner_text('#ver') == 'v0.3.13')
+            check(t + 'version', await g.inner_text('#ver') == 'v0.3.13.1')
             third = w / 3
             for sel, i in (('#colL .half, #colL .sta', 0), ('#top, #res, #stage, #colM', 1), ('#colR .half, #colR .sta', 2)):
                 bs = await ev(BOX, sel)

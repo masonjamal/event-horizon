@@ -21,7 +21,7 @@ async def main():
             g.on('pageerror', lambda e: errs.append(str(e)))
             ev = g.evaluate; wait = g.wait_for_timeout
             await g.goto(f'http://localhost:{PORT}/index.html?nointro'); await wait(800)
-            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.13')
+            check(t + 'version shown', await g.inner_text('#ver') == 'v0.3.13.1')
             await ev(SETUP); await wait(700)
             for _ in range(5):
                 if await g.locator('[data-act=ok]').count(): await g.click('[data-act=ok]'); await wait(300)

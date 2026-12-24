@@ -300,6 +300,14 @@
       case 'brate': var b = E.BUILDINGS[p[1]]; return b.res + ' +' + fmtRate(E.moduleRate(S, p[1])) + '/s each';
       case 'ms': var mn = S.bld[p[1]], mm = E.milestoneMult(mn); return (mm > 1 ? 'Milestone bonus \u00d7' + mm : 'No milestone bonus yet') + ' \u00b7 next at ' + E.milestoneNext(mn) + ' owned: \u00d7' + (mm * 2) + ' (' + (E.milestoneNext(mn) - mn) + ' to go)';
       case 'r': return r.radius + ' Rs';
+      case 'alleft': return S.al.cur ? fmtTime(S.al.cur.exp - S.clock) : '';
+      case 'alpay': return S.al.cur ? '+' + fmt(E.alertPay(S)) + ' ' + S.al.cur.sys : '';
+      case 'linkdil': return 'Station clock runs \u00d7' + r.dil.toFixed(2) + ' slow';
+      case 'radar': return S.expeds.length || S.strand.length ? S.expeds.length + ' out' + (S.strand.length ? ' \u00b7 ' + S.strand.length + ' stranded' : '') : 'No one is out.';
+      case 'vital': var vc = S.crew[p[1]], ex = S.expeds.filter(function (e) { return e.lead === p[1]; })[0], at = E.STATION_IDS.filter(function (k) { return S.post[k] === p[1]; })[0];
+        return (ex ? 'out: ' + E.DESTS[ex.dest].name : vc.status !== 'ready' ? vc.status : at ? E.STATIONS[at].name : 'home') + ' \u00b7 ' + Math.round(vc.fatigue) + '% tired';
+      case 'goaln': return nextGoal().label;
+      case 'goalt': var gp = goalPart(); return Math.floor(gp.p * 100) + '% \u00b7 ' + etaText(gp.g.cost);
       case 'dil': return '\u00d7' + r.dil.toFixed(2);
       case 'yield': return '\u00d7' + r.yield.toFixed(2);
       case 'hull': return Math.round(S.hull) + '%' + (S.breach ? ' BREACH' : '');
@@ -351,6 +359,7 @@
     var p = key.split(':'), i;
     switch (p[0]) {
       case 'hull': return S.hull / 100;
+      case 'goal': return goalPart().p;
       case 'fat': return S.crew[p[1]].fatigue / 100;
       case 'oc': return S.oc.heat / E.OC.max;
       case 'crank': return S.oc.charge;
@@ -441,6 +450,10 @@
     var dn = document.querySelector('#nav [data-id="deep"]');      // quiet ready dot: something on Deep is affordable (no popup, no sound)
     if (dn) { var rd = tab !== 'deep' && deepReadyCached(); if (dn.classList.contains('ready') !== rd) dn.classList.toggle('ready', rd); }
     drawTelem();
+    drawAlarm();
+    drawBlips();
+    var al = $('alarm').querySelectorAll('[data-bind="alleft"]');
+    for (i = 0; i < al.length; i++) al[i].textContent = S.al.cur ? fmtTime(S.al.cur.exp - S.clock) : '';
   }
   var rdCache = { t: 0, v: false }, tuneCache = { t: 0, v: 0 };
   function deepReadyCached() { var now = Date.now(); if (now - rdCache.t > 400) rdCache = { t: now, v: !!(S.flags.deep && E.deepReady(S)) }; return rdCache.v; }
@@ -455,8 +468,91 @@
     $('nav').innerHTML = TABS.map(function (t) {
       var lock = (t[0] === 'trips' && !S.flags.signal) || (t[0] === 'deep' && !S.flags.deep);
       var badge = t[0] === 'trips' && (S.strand.length || S.sig.cur || (tab !== 'trips' && E.beatsWaiting(S))) ? '<span class="badge"></span>' : '';
+      if (t[0] === 'station' && S.al.cur) badge = '<span class="badge"></span>';
       return '<button data-act="tab" data-id="' + t[0] + '"' + (lock ? ' disabled' : '') + (tab === t[0] || ((tab === 'stats' || tab === 'help') && t[0] === 'more') ? ' class="on"' : '') + '><b>' + t[1] + '</b>' + t[2] + badge + '</button>';
     }).join('');
+  }
+
+  // ---------- v0.3.13.1: stations (power, posts, alerts) ----------
+  var GLYPH = {
+    energy: '<svg viewBox="0 0 40 40"><g class="a-spin"><circle cx="20" cy="20" r="13" stroke-dasharray="14 6.4"/></g><circle class="a-pulse fill" cx="20" cy="20" r="5"/></svg>',
+    research: '<svg viewBox="0 0 40 40"><rect x="7" y="7" width="26" height="26" rx="4"/><line class="a-scan" x1="10" y1="12" x2="30" y2="12"/><circle class="fill a-pulse" cx="20" cy="27" r="2.5"/></svg>',
+    supplies: '<svg viewBox="0 0 40 40"><path d="M8 33H32"/><g class="a-sway"><path d="M20 33V14"/><path class="fill" d="M20 22C12 22 10 16 10 14C16 14 20 17 20 22ZM20 17C27 17 30 11 30 9C24 9 20 12 20 17Z"/></g></svg>'
+  };
+  function pStations() {
+    if (!E.wsOpen(S)) return '';
+    var al = S.al.cur, h = '<div class="card stations"><div class="row"><b>Stations &amp; power</b><button type="button" class="pick mini" data-act="pweven" data-f="pweven">Even split</button></div>';
+    E.STATION_IDS.forEach(function (k) {
+      var st = E.STATIONS[k], id = S.post[k], on = E.posted(S, k), pc = Math.round((E.pwMult(S, k) - 1) * 100), hot = al && al.sys === k, cells = '';
+      for (var i = 0; i < E.PW.max; i++) cells += '<i' + (i < S.pw[k] ? ' class="on"' : '') + '></i>';
+      h += '<div class="stn ' + k + (on ? ' active' : ' empty') + (hot ? ' alarm' : '') + '" data-station="' + k + '">' +
+        '<div class="stnhd"><span class="glyph" aria-hidden="true">' + GLYPH[k] + '</span><div class="stnname"><b>' + st.name + '</b> <i class="lamp" aria-hidden="true"></i><div class="small muted">' +
+        (on ? E.CREW[id].name + ' on post \u00b7 +' + Math.round(E.POST.bonus * 100) + '%' : id ? 'Empty \u00b7 ' + E.CREW[id].name + ' is out' : 'Empty') + '</div></div>' +
+        '<div class="pwr" role="group" aria-label="' + st.name + ' power"><button type="button" class="pick mini" data-act="pw" data-id="' + k + '" data-d="-1" data-f="pwm-' + k + '" aria-label="Less power to ' + st.name + '"' + (S.pw[k] <= 0 ? ' disabled' : '') + '>\u2212</button>' +
+        '<span class="cells" aria-hidden="true">' + cells + '</span><button type="button" class="pick mini" data-act="pw" data-id="' + k + '" data-d="1" data-f="pwp-' + k + '" aria-label="More power to ' + st.name + '"' + (S.pw[k] >= E.PW.max ? ' disabled' : '') + '>+</button>' +
+        '<small class="muted">' + st.feeds + ' ' + (pc > 0 ? '+' : pc < 0 ? '\u2212' : '\u00b1') + Math.abs(pc) + '%</small></div></div>' +
+        '<div class="posts" role="group" aria-label="Post to ' + st.name + '">' + E.CREW_IDS.map(function (c) {
+          return '<button type="button" class="pick mini' + (id === c ? ' on' : '') + '" data-act="post" data-id="' + k + '" data-who="' + c + '" data-f="post-' + k + '-' + c + '" aria-pressed="' + (id === c) + '"' + (id !== c && !E.crewHome(S, c) ? ' disabled' : '') + '>' + E.CREW[c].name + '</button>';
+        }).join('') + '</div>' +
+        (hot ? '<button type="button" class="btn go answer" data-act="answer" data-f="answer"><b>' + esc(al.text) + '</b> \u00b7 <span data-bind="alpay"></span> \u00b7 <span data-bind="alleft"></span></button>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+  // The alert bar runs across the whole window, with its message once on every screen.
+  var alarmKey = '';
+  function drawAlarm() {
+    var el = $('alarm'), c = S.al.cur, n = isWide() ? bridgeN() || 1 : 1, key = c ? c.sys + c.exp + n : '';
+    document.body.classList.toggle('alerting', !!c);
+    if (key === alarmKey) return;
+    alarmKey = key;
+    var one = c ? '<button type="button" data-act="algo"><b>\u26a0 ' + E.STATIONS[c.sys].name + ': ' + esc(c.text.toLowerCase()) + '</b><span>' + (isWide() ? 'answer on Engineering' : 'tap to answer') + ' \u00b7 <i data-bind="alleft"></i></span></button>' : '';
+    el.innerHTML = c ? new Array(n + 1).join(one) : '';
+  }
+  function goAlert() {
+    if (!S.al.cur) return;
+    var k = S.al.cur.sys;
+    if (!isWide()) { tab = 'station'; stView = 'con'; window.scrollTo(0, 0); render(); }
+    var row = document.querySelector('.stn[data-station="' + k + '"]');
+    if (row) { row.scrollIntoView({ block: 'center' }); var b = row.querySelector('.answer'); if (b) b.focus({ preventScroll: true }); }
+  }
+
+  // ---------- v0.3.13.1: Command's instruments (Bridge only), all from real game numbers ----------
+  function nextGoal() {
+    if (S.flags.deep) return { label: 'Ring ' + (S.obs.rings + 1), cost: E.ringCost(S.obs.rings) };
+    var best = null;
+    E.UPGRADE_IDS.forEach(function (id) { var u = E.UPGRADES[id]; if (E.upgradeVisible(S, id) && (!best || u.cost.research < best.cost.research)) best = { label: u.name, cost: u.cost }; });
+    if (best) return best;
+    var b = E.BUILDING_IDS[1];
+    return { label: 'Next ' + E.BUILDINGS[b].name, cost: { energy: E.buildingCost(S, b) } };
+  }
+  function goalPart() { var g = nextGoal(), p = 1; for (var k in g.cost) p = Math.min(p, S.res[k] / g.cost[k]); return { g: g, p: Math.max(0, p) }; }
+  function pInstruments() {
+    var h = '<div class="instr">';
+    h += '<div class="icell"><h2>Trip radar</h2><div class="card radar"><svg viewBox="0 0 200 130" aria-label="Where your trips are">' +
+      '<circle class="rr" cx="100" cy="65" r="24"/><circle class="rr" cx="100" cy="65" r="42"/><circle class="rr" cx="100" cy="65" r="60"/>' +
+      '<g class="sweep"><line x1="100" y1="65" x2="100" y2="5"/></g><circle class="home" cx="100" cy="65" r="4"/><g id="blips"></g></svg><div class="small muted" data-bind="radar"></div></div></div>';
+    h += '<div class="icell"><h2>Home link</h2><div class="card link">' + dial('dil', 1) + '<div class="small"><b data-bind="linkdil"></b></div><div class="small muted" data-bind="clk"></div>' +
+      '<div class="small muted">You are Command. This is the station\'s feed, stretched by the hole on its way home.</div></div></div>';
+    h += '<div class="icell"><h2>Crew vitals</h2><div class="card vitals">' + E.CREW_IDS.map(function (id) {
+      return '<div class="vrow"><b style="color:' + E.CREW[id].color + '">' + E.CREW[id].name + '</b><div class="bar"><i data-bar="fat:' + id + '"></i></div><span class="small muted" data-bind="vital:' + id + '"></span></div>';
+    }).join('') + '</div></div>';
+    h += '<div class="icell"><h2>Next goal</h2><div class="card goal"><div class="small"><b data-bind="goaln"></b></div><div class="bar"><i data-bar="goal"></i></div><div class="small muted" data-bind="goalt"></div></div></div>';
+    return h + '</div>';
+  }
+  var blipKey = '';
+  function drawBlips() {
+    var g = $('blips'); if (!g) { blipKey = ''; return; }
+    var R = { debris: 24, ring: 42, skirt: 60 }, out = '';
+    S.expeds.forEach(function (e, i) {
+      var p = Math.max(0, Math.min(1, (S.clock - e.start) / (e.end - e.start))), far = p < 0.5 ? p * 2 : (1 - p) * 2, r = 6 + (R[e.dest] - 6) * far, a = -0.9 + (e.rail || i) * 1.9;
+      var x = (100 + Math.cos(a) * r).toFixed(1), y = (65 + Math.sin(a) * r).toFixed(1);
+      out += '<circle class="blip ' + (p < 0.5 ? 'out' : 'back') + '" cx="' + x + '" cy="' + y + '" r="3.5"/><text x="' + x + '" y="' + (y - 6) + '">' + E.CREW[e.lead].name + '</text>';
+    });
+    S.strand.forEach(function (t, i) {
+      var r = R[t.dest] || 60, a = 2.3 + i * 0.8, x = (100 + Math.cos(a) * r).toFixed(1), y = (65 + Math.sin(a) * r).toFixed(1);
+      out += '<circle class="blip lost" cx="' + x + '" cy="' + y + '" r="3.5"/><text x="' + x + '" y="' + (y - 6) + '">' + E.CREW[t.crew].name + '</text>';
+    });
+    if (out !== blipKey || !g.firstChild) { g.innerHTML = out; blipKey = out; }
   }
 
   function pStation(part) {      // part (Bridge only): 'top' = scoop + Console, 'rest' = modules and below
@@ -467,11 +563,12 @@
           return '<button class="pick mini' + (stView === v[0] ? ' on' : '') + '" data-act="stview" data-id="' + v[0] + '" aria-pressed="' + (stView === v[0]) + '">' + v[1] + '</button>';
         }).join('') + '</div>' + (stView === 'mods' ? h : '');
         if (stView === 'ws') return h + pWorkshop();
-        if (stView === 'con') return h + pConsole();
-      } else if (part !== 'rest') h += pConsole();
+        if (stView === 'con') return h + pStations() + pConsole();
+      } else if (part === 'rest') { /* stations are added below */ }
+      else h += (part === 'top' ? '' : pStations()) + pConsole();
     }
     if (part === 'top') return h;
-    if (part === 'rest') h = '';
+    if (part === 'rest') h = pStations();
     h += pChatter();
     h += '<h2>Station modules</h2>';
     h += '<div class="chips qty" role="group" aria-label="Buy amount">' + [['1', '\u00d71'], ['10', '\u00d710'], ['max', 'Max']].map(function (q) {
@@ -1063,7 +1160,7 @@
   function dgVol() { try { var v = localStorage.getItem(DGVKEY), n = +v; return v === null || !isFinite(n) ? DGDEF : Math.max(0, Math.min(100, n)); } catch (e) { return DGDEF; } }
   function beep(i) {
     var k = dgVol() / DGDEF, peak = 0.12 * k * k;
-    if (!soundOn() || !peak) return;
+    if (!soundOn() || !peak || (window.EHHum && window.EHHum.muted())) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       if (!actx) actx = new AC();
@@ -1268,6 +1365,8 @@
       '<div class="row" style="margin-top:12px"><div><b>Tune-in notes</b><div class="muted small">A tone for each colour. This device only.</div></div>' +
       '<button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">' + (soundOn() ? 'On' : 'Off') + '</button></div>' +
       volRow('dgvol', 'Note volume', dgVol()) + '<div style="margin-bottom:12px"></div>' +
+      '<div class="row" style="margin-bottom:12px"><div><b>Mute in the background</b><div class="muted small">No hum or notes while another window or app is in front. A stream capturing game audio goes quiet too. This device only.</div></div>' +
+      '<button class="pick mini' + (window.EHHum.muteBg() ? ' on' : '') + '" data-act="setmute" aria-pressed="' + window.EHHum.muteBg() + '">' + (window.EHHum.muteBg() ? 'On' : 'Off') + '</button></div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
       '<button class="pick mini' + (S.set.tut ? ' on' : '') + '" data-act="settut" aria-pressed="' + S.set.tut + '">' + (S.set.tut ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><b>Haptic tick</b><div class="muted small">A tiny buzz on a buy.' + (navigator.vibrate ? '' : ' This device does not support it.') + '</div></div>' +
@@ -1339,7 +1438,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), window.EHHum.muteBg(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg, JSON.stringify(S.pw), JSON.stringify(S.post), S.al.cur ? S.al.cur.sys + S.al.cur.exp : ''].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1368,7 +1467,7 @@
     var top = pStation('top'), rest = pStation('rest'), orbit = '<h2>Orbit</h2>' + pOrbit(), more = (E.wsOpen(S) ? pWorkshop() : '') + (S.flags.deep ? '<h2>Deep</h2>' + pDeep() : '');
     var diary = '<h2>The hole\'s diary</h2>' + pDiary();
     var comms = tab === 'stats' || tab === 'help' || !three ? [wideCols()[2], diary] : [(S.flags.signal ? '' : '<h2>Trips</h2>') + pTrips(), pMore(), diary];
-    return { eng: three ? [top, rest, orbit + more] : [top + orbit, rest + more], scope: pTelemetry(),
+    return { eng: three ? [top, rest, orbit + more] : [top + orbit, rest + more], scope: '<div class="deck"><div class="tele">' + pTelemetry() + '</div>' + pInstruments() + '</div>',
       comms: comms };
   }
   // The columns stay in the page between redraws, so their scroll position does too.
@@ -1408,7 +1507,7 @@
     if (br) {
       p.innerHTML = '';
       var bc = bridgeCols();
-      setCols($('colL'), 'Engineering', bc.eng); $('colM').innerHTML = bc.scope; setCols($('colR'), 'Comms', bc.comms);
+      setCols($('colL'), 'Engineering', bc.eng); $('colM').innerHTML = bc.scope; setCols($('colR'), 'Comms', bc.comms); blipKey = '';
     } else if (wide) {
       p.innerHTML = '';
       var c = wideCols();
@@ -1438,6 +1537,12 @@
     switch (a) {
       case 'tab': dgClose(); tab = id; window.scrollTo(0, 0); exportText = ''; syShow = false; break;
       case 'scoop': E.scoop(S); refresh(); return;
+      case 'pw': r = E.movePower(S, id, +el.getAttribute('data-d')); buzz(); break;
+      case 'pweven': r = E.evenPower(S); break;
+      case 'post': r = E.postLead(S, id, el.getAttribute('data-who')); buzz(); break;
+      case 'answer': r = E.answerAlert(S); buzz(); break;
+      case 'algo': goAlert(); return;
+      case 'setmute': window.EHHum.setMuteBg(!window.EHHum.muteBg()); break;
       case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
       case 'orbit': r = E.orbitCloser(S); sel.orbit = null; break;
@@ -1672,6 +1777,11 @@
   window.addEventListener('pointerup', function () { uiDrag = false; });
   window.addEventListener('pointercancel', function () { uiDrag = false; });
   window.addEventListener('resize', applyUi);
+
+  // v0.3.13.1: alerts come more often while you are actually playing
+  var lastTouch = 0;
+  function activity() { var n = Date.now(); if (S && n - lastTouch > 5000) { lastTouch = n; E.touch(S); } }
+  ['pointerdown', 'keydown', 'wheel', 'pointermove'].forEach(function (n) { document.addEventListener(n, activity, { passive: true, capture: true }); });
 
   // ---------- main loop ----------
   function tick() {

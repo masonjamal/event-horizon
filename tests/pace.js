@@ -13,6 +13,7 @@ const milestones = {}; const mark = (k) => { if (milestones[k] === undefined) mi
 
 let sessLen = 0;
 function botSecond(sec) {
+  if (process.env.ACT) active();   // v0.3.13.1: ACT=1 taps the screen, answers alerts and posts leads; ACT=2 also leans power to the Labs
   if (sec < 240 && s.clock < 600) for (let i = 0; i < 3; i++) EH.scoop(s);
   for (let g = 0; g < 8; g++) {
     let pick = 'collector';
@@ -41,6 +42,14 @@ function botSecond(sec) {
   if (process.env.BEATS !== '0') for (const e of s.expeds) { const i = EH.beatOpen(s, e); if (i < 0) continue; const b = e.beats[i]; EH.beatPick(s, e.id, i, b.type === 'radio' ? EH.beatSeq(e, i) : EH.beatRight(b)); }   // v0.3.12: a perfect player (BEATS=0 ignores every card)
   workshop();
   deep();
+}
+let alerts = 0;
+function active() {
+  EH.touch(s); if (s.al.cur && EH.answerAlert(s).ok) alerts++;
+  if (s.clock % 60 === 0) {
+    for (const k of EH.STATION_IDS) if (!s.post[k]) { const c = EH.CREW_IDS.find(c => EH.crewHome(s, c) && !Object.values(s.post).includes(c)); if (c) EH.postLead(s, k, c); }
+    if (process.env.ACT === '2') while (EH.movePower(s, 'research', 1).ok);
+  }
 }
 // v0.3.8.1: the bot also levels the Workshop, fits the best part, overclocks (research once the Deep is open) and patches the hull.
 function workshop() {
@@ -86,6 +95,7 @@ for (let day = 1; day <= DAYS; day++) {
     console.log(String(day).padStart(3), String(s.obs.rings).padStart(5), String(s.obs.lv.reduce((a, b) => a + b, 0)).padStart(5), String(EH.opSolvedCount(s)).padStart(5), String(s.op.frontier).padStart(5), fmt(r.research).padStart(8), fmt(r.energy).padStart(9), fmt(s.total.exotic).padStart(6), fmt(s.res.research).padStart(10), (fmt(nr.research) + ',' + nr.exotic).padStart(18), fmt(nm).padStart(10), ' X=' + fmt(s.res.exotic));
   }
 }
+if (process.env.ACT) console.log('alerts answered', alerts);
 console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k, v]) => [k, +v.toFixed(2)]))));
 if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check
   let bad = 0; const ck = (n, c) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) bad++; };
