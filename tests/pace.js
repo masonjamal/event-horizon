@@ -14,7 +14,25 @@ const CHOICE = ['nohair', 'area', 'censor', 'bekenstein', 'thermo', 'weak', 'par
 const milestones = {}; const mark = (k) => { if (milestones[k] === undefined) milestones[k] = s.clock / 86400; };
 
 let sessLen = 0;
+// v0.4.2: the bot dives whenever it can. DIVE=1 (default) banks after the finale, DIVE=deep goes all the way down, DIVE=0 never dives.
+const DIVE = process.env.DIVE || '1'; const dives = { n: 0, floors: 0, lost: 0 }; const drng = mulberry(99);      // its own dice, so diving does not shift the other rolls
+function dive() {
+  if (DIVE === '0') return;
+  const lead = EH.CREW_IDS.find(c => EH.diveCan(s, c).ok && s.crew[c].fatigue < 40);
+  const was = Object.assign({}, s.res), c0 = EH.diveCost(s).supplies; if (!lead || !EH.diveStart(s, lead).ok) return; was.supplies -= c0;
+  mark('got dive'); dives.n++;
+  for (let g = 0; s.dive.cur && g < 80; g++) {
+    const r = s.dive.cur;
+    if (r.phase === 'map') EH.diveEnter(s, EH.diveReach(s)[Math.floor(drng() * EH.diveReach(s).length)]);
+    else if (r.phase === 'node') { const c = EH.diveChoices(s).filter(x => x.can); EH.diveChoose(s, c[r.node === 'fire' && r.hull < 60 ? 0 : Math.floor(drng() * (r.node === 'fire' ? c.length : Math.min(2, c.length)))].id); }
+    else if (DIVE === 'deep' && r.floor < EH.DIVE.floors) { EH.diveDeeper(s); dives.floors++; }
+    else EH.diveBank(s);
+  }
+  if (/half/.test(s.dive.last)) dives.lost++;
+  for (const k of (process.env.ZERO || '').split(',').filter(Boolean)) { const got = s.res[k] - was[k]; s.res[k] = was[k]; s.total[k] -= got; }      // tuning aid: ZERO=research,exotic takes that loot away again
+}
 function botSecond(sec) {
+  dive();
   if (process.env.ACT) active();   // v0.3.13.1: ACT=1 taps the screen, answers alerts and posts leads; ACT=2 also leans power to the Labs
   // v0.4.1.2: build salvage in tracker order; fit Cargo Sled, then Strangelet Bottle when a third slot opens
   for (const id of EH.BUILD_IDS) if (EH.buildCan(s, id).ok) { EH.buildGear(s, id); mark('got ' + id); }
@@ -117,6 +135,7 @@ for (let day = 1; day <= DAYS; day++) {
   }
 }
 if (process.env.ACT) console.log('alerts answered', alerts);
+console.log('dives', JSON.stringify(dives), 'book', JSON.stringify(EH.bookCount(s)));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(milestones).map(([k, v]) => [k, +v.toFixed(2)]))));
 if (fellAt && milestones.ring5) console.log('run two ring 5 after', (milestones.ring5 - fellAt).toFixed(2), 'days');
 if (process.argv[5] === 'check') {      // node tests/pace.js 90 1 mixed check

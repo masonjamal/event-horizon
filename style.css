@@ -41,6 +41,17 @@ h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: v
 .bar.hull i { background: var(--good); } .bar.low i { background: var(--bad); } .bar.fat i { background: var(--warn); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* v0.4.2 The Descent: a small top-to-bottom map */
+.dmap { margin-top: 10px; }
+.drow { display: flex; justify-content: center; gap: 8px; padding: 3px 0; }
+.dnode { flex: 1 1 0; max-width: 32%; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; background: #0e0c17; color: var(--muted); font: inherit; font-size: 12px; text-align: center; padding: 3px; }
+.dnode i { font-style: normal; font-size: 15px; line-height: 1.1; }
+.dnode small { display: block; font-size: 11px; }
+.dnode.took { border-color: var(--accent2); color: var(--text); }
+.dnode.gone { opacity: .4; }
+button.dnode.open { border-color: var(--accent); background: #2a1c0a; color: var(--text); cursor: pointer; min-height: 48px; touch-action: manipulation; }
+.dnow { margin-top: 10px; }
+.dnow .say { margin-top: 6px; }
 .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; border-radius: 12px; padding: 8px 12px; min-height: 42px; cursor: pointer; text-align: left; }
 .pick.on { border-color: var(--accent); background: #2a1c0a; }
 .pick:disabled { opacity: .4; }

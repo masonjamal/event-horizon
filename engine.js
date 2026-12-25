@@ -4,9 +4,10 @@
 (function (root) {
   'use strict';
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
+  var DIVE = typeof module !== 'undefined' && module.exports ? require('./dive.js') : root.EHDive;
 
-  var VERSION = 8;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.4.1.2';
+  var VERSION = 9;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.4.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -499,6 +500,7 @@
       res: { energy: 10, research: 0, supplies: 0, exotic: 0, scrap: 0, lens: 0 },
       total: { energy: 0, research: 0, supplies: 0, exotic: 0, scrap: 0, lens: 0 },
       bld: { collector: 1, lab: 0, farm: 0 },
+      dive: { cur: null, next: 0, n: 0, last: '' }, book: {},      // v0.4.2 the dive and the discovery book
       sal: newSal(),      // v0.4.1.2 parts, gear, passages, Tide Frames
       upg: {}, relics: [],
       orbit: 0, hull: 100, breach: false,
@@ -2025,7 +2027,8 @@
   function fallShows(s) { return s.meta.runs > 0 || s.obs.rings >= FALL.rings; }
   function fallWhy(s) {          // '' = you can fall now
     if (s.obs.rings < FALL.rings) return 'Build ring ' + FALL.rings + ' first.';
-    if (s.expeds.length || s.strand.length || CREW_IDS.some(function (id) { return !crewHome(s, id); })) return 'Everyone has to be home first.';
+    // v0.4.2: a diving lead does not block the fall, the unfinished dive just ends
+    if (s.expeds.length || s.strand.length || CREW_IDS.some(function (id) { return !crewHome(s, id) && !(s.dive.cur && s.dive.cur.lead === id); })) return  'Everyone has to be home first.';
     return '';
   }
   function echoGain(s) {
@@ -2057,11 +2060,11 @@
     var why = fallWhy(old);
     if (why) return no(why);
     var s = JSON.parse(JSON.stringify(old)), n = newState(), m = s.meta, gainE = echoGain(s).total, i;
-    ['clock', 'wall', 'created', 'rescues', 'nextId', 'logSeq', 'logN', 'relics', 'mast', 'trips', 'flags', 'diary', 'words', 'cats', 'set', 'tut', 'bayBuilt'].forEach(function (k) { n[k] = s[k]; });
+    ['clock', 'wall', 'created', 'rescues', 'nextId', 'logSeq', 'logN', 'relics', 'mast', 'trips', 'flags', 'diary', 'words', 'cats', 'set', 'tut', 'bayBuilt', 'book'].forEach(function (k) { n[k] = s[k]; });
     CREW_IDS.forEach(function (id) { var c = s.crew[id]; n.crew[id] = { status: 'ready', fatigue: 0, trips: c.trips, bond: c.bond, lines: c.lines }; });
     ['count', 'missed', 'tally', 'picks', 'last'].forEach(function (k) { n.ev[k] = s.ev[k]; });
     if (s.op.streak) n.op.streak = s.op.streak;
-    n.sig.n = s.sig.n; n.con.used = s.con.used; n.auto.reserve = s.auto.reserve;
+    n.sig.n = s.sig.n; n.dive.n = s.dive.n; n.con.used = s.con.used; n.auto.reserve = s.auto.reserve;
     var part = m.shop.part ? keptPart(s) : -1, carry = m.shop.perk ? carryPick(s) : null;
     if (part >= 0) n.ws.parts = [s.ws.parts[part]];
     n.meta = { runs: m.runs + 1, bank: m.bank + gainE, earned: m.earned + gainE, shop: m.shop, keep: null, pick: null, carry: carry,
@@ -2545,6 +2548,7 @@
     migrateStations(s);
     migrateMeta(s);
     migrateSal(s, o);
+    API.diveMigrate(s);
     if (!(o.v >= 7) && signalPending(s)) {      // already fallen before v0.4.1: this run gets one late twist pick (no challenge)
       s.meta.late = true;
       diary(s, 'a second signal is coming through, late, for this run. it is waiting on the deep tab.', true);
@@ -2630,6 +2634,7 @@
     perk: perk, opCost: opCost, opDuration: opDuration, opStatus: opStatus, opClosedBy: opClosedBy, opCanStart: opCanStart, startProblem: startProblem, opProgress: opProgress, opSolvedCount: opSolvedCount,
     startExperiment: startExperiment, SIG: SIG, sigOpen: sigOpen, sigPay: sigPay, sigListen: sigListen, XPL: XPL, xpLv: xpLv, xpTier: xpTier, xpCost: xpCost, xpBonus: xpBonus, xpBonusAt: xpBonusAt, xpBaseDur: xpBaseDur, xpCanStart: xpCanStart, xpVisible: xpVisible, xpRunning: xpRunning, xpDuration: xpDuration, xpCap: xpCap, xpProgress: xpProgress
   };
+  DIVE(API, { ok: ok, no: no, mix: mix, slog: slog });
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EH = API;
 })(typeof self !== 'undefined' ? self : this);
