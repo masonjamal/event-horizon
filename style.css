@@ -269,7 +269,10 @@ body.nointro #intro { display: none; }
 .btn.go .ri { background: #1b1004; border-radius: 5px; padding: 2px; width: 1.35em; height: 1.35em; vertical-align: -.33em; }
 .chip small .ri { width: 17px; height: 17px; vertical-align: top; }
 .mats small .ri { width: 17px; height: 17px; }
-.autorow [data-bind=autost] { white-space: pre-line; }
+.autorow [data-bind=autost], .autorow [data-bind=relayst] { white-space: pre-line; }
+.relorder .row { align-items: center; margin-top: 8px; }
+.relbtns { display: flex; gap: 6px; flex: none; }
+.relbtns .pick:disabled { opacity: .35; }
 .autorow { align-items: center; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .autorow .pick { flex: none; min-width: 58px; text-align: center; }
 

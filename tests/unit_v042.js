@@ -6,7 +6,7 @@ function st() {
   s.sal.built.pskirt = true; s.res.supplies = 5000; s.res.research = 1e5;
   return s;
 }
-ck('schema 9, version 0.4.2', E.newState().v === 9 && E.GAME_VERSION === '0.4.2.2');
+ck('schema 10, version 0.5.0', E.newState().v === 10 && E.GAME_VERSION === '0.5.0');
 ck('dive opens with the Skirt', E.diveOpen(st()) && !E.diveOpen(E.newState()));
 // play a whole dive with a policy: 'first' | 'greedy' | 'deep'
 function play(s, lead, pol, fire) {
@@ -84,7 +84,7 @@ function play(s, lead, pol, fire) {
   ck('mid-dive save round trips', JSON.stringify(back.dive) === JSON.stringify(s.dive) && back.crew.rook.status === 'away');
   const old = JSON.parse(E.serialize(st())); old.v = 8; delete old.dive; delete old.book; old.res.energy = 12345;
   const m = E.deserialize(JSON.stringify(old));
-  ck('a v0.4.1.2 save (no dive fields) loads', m && m.v === 9 && m.res.energy === 12345 && !m.dive.cur && JSON.stringify(m.book) === '{}');
+  ck('a v0.4.1.2 save (no dive fields) loads', m && m.v === E.newState().v && m.res.energy === 12345 && !m.dive.cur && JSON.stringify(m.book) === '{}');
   const junk = JSON.parse(E.serialize(s)); junk.dive.cur.map = 'x'; const j = E.deserialize(JSON.stringify(junk));
   ck('a junk dive is dropped and the lead comes home', !j.dive.cur && j.crew.rook.status === 'ready');
   const j2 = JSON.parse(E.serialize(st())); j2.dive = 7; j2.book = { nope: 1, w_tug: 1 }; const k = E.deserialize(JSON.stringify(j2));

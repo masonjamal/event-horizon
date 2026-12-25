@@ -14,7 +14,7 @@ ck('return logged with the haul', s.log.some(function (d) { return /^Pip back fr
 ck('new destination logged', s.log.some(function (d) { return d.text === 'Photon Ring open for trips.'; }), s.log);
 var n = s.log.length;
 s.auto.on = true; E.advance(s, 900, rng);
-ck('repeat trips stay out of the log', s.log.length === n && !!s.auto.last, s.log.slice(n));
+ck('repeat trips roll up into one running line (v0.5.0)', s.log.slice(n).filter(function (d) { return d.roll; }).length === 1 && !!s.auto.last, s.log.slice(n));
 s = fresh(); s.flags.deep = true; E.buildRing(s);
 ck('ring logged', s.log.length === 1 && / Ring built\. Ring count: 1\.$/.test(s.log[0].text), s.log);
 // strand and rescue

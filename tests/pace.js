@@ -48,7 +48,8 @@ function botSecond(sec) {
   if (s.ev.pending) { const cs = EH.eventChoices(s).filter(c => c.can); const c = cs[Math.floor(rng() * cs.length)]; if (c) EH.chooseEvent(s, c.id, rng); }
   if (s.flags.signal && !s.bayBuilt) EH.buildBay(s);
   if (s.hull > 70 && process.env.ORBIT !== 'far' && s.orbit + 1 < EH.ORBITS.length && !EH.overLv(s, s.orbit + 1)) EH.orbitCloser(s);
-  if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
+  if (process.env.RELAY) relay();
+  else if (s.bayBuilt && s.expeds.length < EH.bayCap(s)) {
     for (const d of destOrder()) {
       const leads = EH.CREW_IDS.filter(c => EH.crewHome(s, c) && !EH.leadBlock(s, c) && s.crew[c].fatigue < 40).sort((a, b) => EH.tripRisk(s, d, a, {}) - EH.tripRisk(s, d, b, {}));
       // v0.3.12.1: LEN=long sends the longest run mastery allows (LEN=away only as the session ends); ORBIT=far stays at the start orbit
@@ -64,6 +65,17 @@ function botSecond(sec) {
   if (process.env.BEATS !== '0') for (const e of s.expeds) { const i = EH.beatOpen(s, e); if (i < 0) continue; const b = e.beats[i]; EH.beatPick(s, e.id, i, b.type === 'radio' ? EH.beatSeq(e, i) : EH.beatRight(b)); }   // v0.3.12: a perfect player (BEATS=0 ignores every card)
   workshop();
   deep();
+}
+// v0.5.0: RELAY=1 leaves all trips to the crew relay (the bot only picks each rail's place and sends the first Skirt trip by hand)
+function relay() {
+  if (!s.bayBuilt) return;
+  const order = destOrder(); if (!order.length) return;
+  for (let i = 0; i < EH.bayCap(s); i++) {
+    const d = order[0], free = !s.expeds.some(e => e.rail === i);
+    if (free && EH.tripLoot(s, d) && d === 'skirt' && !s.flags.firstStrand) { const l = EH.CREW_IDS.find(c => EH.crewHome(s, c)); if (l && EH.launch(s, d, l, {}, i).ok) continue; }
+    s.auto.plans[i] = { dest: d, lead: EH.CREW_IDS[i], gear: { tether: s.res.supplies > 60 }, len: 0 };
+  }
+  s.auto.relay.on = true;
 }
 let alerts = 0, fellAt = 0;
 function destOrder() {      // go where the tracked unlock's missing part drops, else the farthest open place

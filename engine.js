@@ -6,8 +6,8 @@
   var W = typeof module !== 'undefined' && module.exports ? require('./words.js') : root.EHWords;
   var DIVE = typeof module !== 'undefined' && module.exports ? require('./dive.js') : root.EHDive;
 
-  var VERSION = 9;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.4.2.2';
+  var VERSION = 10;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
+  var GAME_VERSION = '0.5.0';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -523,7 +523,7 @@
       ws: { lv: { scoop: 0, lens: 0, core: 0 }, parts: [], offer: null },   // v0.3.8 Workshop: levels, picked parts [{k,v,c}], waiting choice
       oc: { sys: null, heat: 0, push: false, charge: 0, bank: 0, vent: false },                             // v0.3.8 Overclock (sys = what is boosted, null = off)
       con: { night: false, alert: false, ping: 0, used: false },   // v0.3.9.3c Console switches (ping = station clock when the sonar is ready)
-      auto: { on: false, plans: [], reserve: 'safe', why: '', last: '' },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
+      auto: { on: false, plans: [], reserve: 'safe', why: '', last: '', relay: { on: false, order: CREW_IDS.slice(), i: 0, prev: null, why: '' } },   // v0.3.8.4 Repeat last trip (b: one plan per launch rail)
       tut: { seen: {} },                // tutorial tips already dismissed
       pw: { energy: 2, research: 2, supplies: 2 },        // v0.3.13.2 power cells
       post: { energy: null, research: null, supplies: null },   // v0.3.13.2 who is posted where
@@ -1130,7 +1130,7 @@
     return ok(b.out);
   }
 
-  function launch(s, dest, lead, gear, rail, byRepeat, len) {      // rail is only passed by a repeat trip or the launch switch
+  function launch(s, dest, lead, gear, rail, byRepeat, len, rb) {      // rail is only passed by a repeat trip or the launch switch; rb = relay bonus
     gear = gear || {};
     if (byRepeat && noRepeat(s)) return no('No Kits: no Repeat this run.');
     gear = allowGear(s, gear);
@@ -1144,6 +1144,7 @@
     if (!byRepeat && want > destLevel(s, dest)) return no('More mastery needed for that run.');
     var run = byRepeat || riskUnknown(s, dest) ? 0 : want;
     var cost = tripCost(s, dest, lead, gear, run);
+    if (rb) cost = relayCost(cost, rb);
     if (!canPay(s, cost)) return no('Not enough resources.');
     var scale = payScale(s, dest);      // locked in at launch, so the card shows what you get
     if (rail === undefined) rail = pickRail(s, lead);
@@ -1152,6 +1153,10 @@
     if (chalAt(s, 'onelead')) s.meta.lead = lead;
     s.expeds.push({ id: s.nextId++, rail: rail, dest: dest, lead: lead, start: s.clock, end: s.clock + tripDur(s, dest, run), len: run, K: payK(s, dest, run), xr: tripExtra(s, dest, run), orb: s.orbit, tether: !!gear.tether, shield: !!gear.shield, rations: !!gear.rations, probes: !!gear.probes, charts: !!gear.charts, alert: s.con.alert, raw: isRaw(gear), sl: s.sal.gear.slice(), pay: scale });
     if (!byRepeat && !riskUnknown(s, dest)) { var out = s.expeds[s.expeds.length - 1]; out.beats = makeBeats(s, out); }      // repeat trips stay base pay
+    if (rb) {      // a relay trip borrows the rail's plan, so the saved plan stays as it is
+      var ex = s.expeds[s.expeds.length - 1]; ex.xr += rb.risk; ex.rb = { h: rb.h, tire: rb.tire, rest: rb.rest };
+      return ok(CREW[lead].name + ' launched to ' + d.name + '.');
+    }
     var plan = { dest: dest, lead: lead, gear: {}, len: want };      // what Repeat last trip will relaunch on this rail
     GEAR_IDS.forEach(function (id) { if (gear[id]) plan.gear[id] = true; });
     if (isRaw(gear)) { plan.gear.raw = true; s.flags.firstRaw = true; }
@@ -1238,7 +1243,9 @@
   }
   function autoTick(s, live) {
     var a = s.auto;
-    if (!a.on || !live) return;                                  // never launches while the game is closed
+    if (!live) return;                                           // never launches while the game is closed
+    if (a.relay.on) return relayTick(s);
+    if (!a.on) return;
     if (noRepeat(s)) { a.on = false; a.why = 'No Kits: no Repeat this run.'; return; }
     for (var i = 0; i < bayCap(s); i++) {                        // in rail order, so rail 1 gets first call on resources
       var p = a.plans[i];
@@ -1254,6 +1261,7 @@
     if (on && !hasPlan(s)) return no('Launch a trip once first.');
     if (on && noRepeat(s)) return no('No Kits: no Repeat this run.');
     s.auto.on = !!on; s.auto.why = '';
+    if (on) relayOff(s);
     for (var i = 0; on && i < bayCap(s); i++) {      // refuse at once only if the first rail ready to act would have to stop
       if (!s.auto.plans[i]) continue;
       var c = autoCheck(s, i);
@@ -1263,12 +1271,104 @@
     }
     return ok();
   }
+  // ---------- v0.5.0: the crew relay ----------
+  // Off by default, and never on together with Repeat. Each free rail keeps its saved destination and kits and takes the next lead in the set order.
+  // A lead who is out, diving, stranded, rescuing, locked out or too tired is skipped. The order gives small bonuses, on relay trips only.
+  var RELAY = { haul: 0.03, haulCap: 0.05, tire: 0.8, risk: 0.03, energy: 0.85, rest: 10 };
+  function relayOff(s) { s.auto.relay.on = false; s.auto.relay.prev = null; s.auto.relay.why = ''; }
+  function bonded(s, a, b) { return s.crew[a].bond === b || s.crew[b].bond === a; }
+  function relayBonus(s, lead) {      // what this lead would get if the relay sent them next
+    var r = s.auto.relay, prev = r.prev !== lead ? r.prev : null, b = { h: 0, tire: 1, risk: 0, energy: 1, rest: 0, why: [] };
+    if (prev === 'vik') { b.tire = RELAY.tire; b.why.push('tires 20% less'); }
+    if (prev === 'rook') { b.risk = -RELAY.risk; b.why.push('-3% risk'); }
+    if (prev === 'flux') { b.energy = RELAY.energy; b.why.push('15% less energy'); }
+    if (prev === 'pip') { b.h += RELAY.haul; b.why.push('Pip handoff'); }
+    if (prev && bonded(s, prev, lead)) { b.h += RELAY.haul; b.why.push('bonded'); }
+    if (lead === r.order[0]) { b.h += RELAY.haul; b.why.push('first slot'); }
+    if (lead === r.order[r.order.length - 1]) { b.rest = RELAY.rest; b.why.push('extra rest'); }
+    b.h = Math.min(RELAY.haulCap, b.h);
+    if (b.h) b.why.unshift('+' + Math.round(b.h * 100) + '% supplies and materials');
+    return b;
+  }
+  function relayCost(cost, b) { if (cost.energy && b.energy !== 1) cost.energy = Math.ceil(cost.energy * b.energy); return cost; }
+  function relaySkip(s, id) {      // '' = can go now
+    var c = s.crew[id];
+    if (c.status !== 'ready') return c.status === 'stranded' ? 'stranded' : s.dive.cur && s.dive.cur.lead === id ? 'diving' : 'out';
+    if (leadBlock(s, id)) return 'locked';
+    return c.fatigue > AUTO.tired ? 'resting' : '';
+  }
+  function relayNext(s) {
+    var r = s.auto.relay, n = r.order.length;
+    for (var k = 0; k < n; k++) { var at = (r.i + k) % n; if (!relaySkip(s, r.order[at])) return { lead: r.order[at], at: at }; }
+    return null;
+  }
+  function relayCheck(s, rail) {      // like autoCheck; a go also says who and with what bonus
+    var p = s.auto.plans[rail || 0];
+    if (!p) return { wait: 'noplan' };
+    if (activeCount(s) >= bayCap(s) || railBusy(s, rail || 0)) return { wait: 'rail' };
+    if (!s.bayBuilt || !destUnlocked(s, p.dest)) return { wait: 'locked' };
+    if (riskUnknown(s, p.dest)) return { wait: 'first' };
+    if (s.breach || s.hull < AUTO.hull) return { stop: 'hull' };
+    var next = relayNext(s);
+    if (!next) return { wait: 'nobody' };
+    var b = relayBonus(s, next.lead), cost = relayCost(addCost(launchCost(s, p.dest, next.lead), gearCost(allowGear(s, p.gear), s)), b), keep = autoReserve(s);
+    for (var k in cost) if (cost[k] > 0 && s.res[k] - cost[k] < (keep[k] || 0)) return { stop: 'res:' + k };
+    return { lead: next.lead, at: next.at, bonus: b, plan: p };
+  }
+  function relayTick(s) {
+    var r = s.auto.relay;
+    if (noRepeat(s)) { r.on = false; r.why = 'No Kits: no Repeat this run.'; return; }
+    for (var i = 0; i < bayCap(s); i++) {
+      var c = relayCheck(s, i);
+      if (c.stop) { r.on = false; r.prev = null; r.why = c.stop; return; }
+      if (c.wait) continue;
+      if (!launch(s, c.plan.dest, c.lead, c.plan.gear, i, true, c.plan.len, c.bonus).ok) continue;
+      var e = s.expeds[s.expeds.length - 1]; e.auto = true; e.relay = true;
+      r.prev = c.lead; r.i = (c.at + 1) % r.order.length;
+    }
+  }
+  function setRelay(s, on) {
+    var r = s.auto.relay;
+    if (!on) { relayOff(s); return ok(); }
+    if (!hasPlan(s)) return no('Launch a trip once first.');
+    if (noRepeat(s)) return no('No Kits: no Repeat this run.');
+    s.auto.on = false; s.auto.why = ''; r.on = true; r.why = ''; r.i = 0; r.prev = null;
+    for (var i = 0; i < bayCap(s); i++) {
+      var c = relayCheck(s, i);
+      if (c.wait) continue;
+      if (c.stop) { r.on = false; r.why = c.stop; }
+      break;
+    }
+    return ok();
+  }
+  function moveRelay(s, id, by) {
+    var r = s.auto.relay, a = r.order.indexOf(id), b = a + by;
+    if (a < 0 || b < 0 || b >= r.order.length) return no('');
+    r.order[a] = r.order[b]; r.order[b] = id; r.i = 0; r.prev = null;
+    return ok();
+  }
+
+  // Trips nobody sent by hand are logged as one running line per lead and place, so the log shows what ran without flooding.
+  function autoLog(s, e, got, failed) {
+    var key = (e.relay ? 'r' : 'p') + '|' + e.lead + '|' + e.dest, at = -1, i;
+    for (i = s.log.length - 1; i >= 0 && s.log[i].roll; i--) if (s.log[i].roll.k === key) { at = i; break; }
+    var d = at >= 0 ? s.log.splice(at, 1)[0] : { roll: { k: key, n: 0, bad: 0, got: {} } }, r = d.roll;
+    r.n++; if (failed) r.bad++;
+    for (var k in got) if (got[k] > 0) r.got[k] = (r.got[k] || 0) + got[k];
+    var haul = Object.keys(r.got).map(function (k) { return '+' + Math.round(r.got[k]) + ' ' + k; }).join(', ');
+    d.text = (e.relay ? 'Relay: ' : 'Repeat: ') + CREW[e.lead].name + ', ' + destName(e.dest) + ' \u00d7' + r.n + (haul ? ', ' + haul : ', nothing') + (r.bad ? ', ' + r.bad + ' went wrong' : '') + '.';
+    d.t = s.clock; d.q = ++s.logSeq;
+    s.log.push(d);
+    if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
+  }
   function setReserve(s, id) { if (AUTO.mult[id]) s.auto.reserve = id; return ok(); }
 
   function resolveExpedition(s, e, rng) {
     var d = DESTS[e.dest], c = s.crew[e.lead], name = CREW[e.lead].name;
     var len = e.len || 0, K = e.K > 0 ? e.K : 1;
-    c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? LONG.tireRations : LONG.tire)[len] * orbitTime(e.orb || 0) * sigTire(s), 0, 100);
+    var rb = e.rb || { h: 0, tire: 1, rest: 0 };
+    c.trips++; c.fatigue = clamp(c.fatigue + (e.rations ? LONG.tireRations : LONG.tire)[len] * orbitTime(e.orb || 0) * sigTire(s) * rb.tire, 0, 100);
+    if (rb.rest) c.fatigue = Math.max(0, c.fatigue - rb.rest);
     var gear = { tether: e.tether, shield: e.shield, rations: e.rations, probes: e.probes, charts: e.charts, alert: !!e.alert, raw: !!e.raw, sl: e.sl || [] };
     var forced = riskUnknown(s, e.dest);
     var risk = tripRisk(s, e.dest, e.lead, gear, len, e.xr || 0);
@@ -1298,6 +1398,7 @@
     var res = d.lootResearch[1] > 0 ? Math.round(rint(rng, d.lootResearch[0], d.lootResearch[1]) * k.research * mult * K * resShare(len) * (e.dest === 'skirt' ? 1 + xpBonus(s, 'pulse') : 1) * sigHaul(s, 'loot')) : 0;
     var bm = beatMult(e);
     if (bm !== 1) { sup = Math.round(sup * bm); exo = exo ? Math.max(1, Math.round(exo * bm)) : 0; scr = Math.round(scr * bm); lns = Math.round(lns * bm); res = Math.round(res * bm); }
+    if (rb.h) { sup = Math.round(sup * (1 + rb.h)); scr = Math.round(scr * (1 + rb.h)); lns = Math.round(lns * (1 + rb.h)); }
     gain(s, 'supplies', sup); if (exo) gain(s, 'exotic', exo); if (res) gain(s, 'research', res);
     if (scr) gain(s, 'scrap', scr); if (lns) gain(s, 'lens', lns);
     var spare = spareOf(e.dest), want = e.auto ? SAL.repeat : SAL.take[len];
@@ -1313,22 +1414,27 @@
     if (res) parts.push('+' + res + ' research');
     var summary = (parts.join(', ') || 'nothing') + (bm !== 1 ? ' (on the way: ' + (bm > 1 ? '+' : '') + Math.round((bm - 1) * 100) + '%)' : '');
 
+    if (e.auto) {
+      var hauled = { supplies: sup, Strangelets: exo, scrap: scr, 'lens glass': lns, research: res }; hauled[SPARE[spare].name] = got;
+      autoLog(s, e, hauled, fail);
+    }
+
     if (!fail) {
       s.trips[e.dest]++;
       addMastery(s, e.dest, len);
       c.status = 'ready';
-      if (e.auto) s.auto.last = name + ': ' + summary + '.';      // repeat trips come home quietly: no pop-up, no diary line
+      if (e.auto) { if (!e.relay) s.auto.last = name + ': ' + summary + '.'; }      // repeat trips come home quietly: no pop-up, no diary line
       else event(s, 'ret_' + e.id, name + ' is back', d.name + ' done. ' + summary + '.');
       if (!e.auto) slog(s, 'back', name + ' back from ' + destName(e.dest) + '. ' + summary + '.', e.lead);
       if (!e.auto) diary(s, name + ' came back from ' + (/^The /.test(d.name) ? '' : 'the ') + d.name.toLowerCase() + '. ' + (e.dest === 'debris' ? 'you are all very gentle with the small things.' : 'closer than before. i noticed.'));
       if (e.dest === 'debris' && s.trips.debris === 1) {
         slog(s, 'out', 'Photon Ring passage can be built.');
-        event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered, and Plating with it. Build the Photon Ring passage on the Gear tab to open the Survey: more Strangelets, and real data.');
+        if (!e.auto) event(s, 'photon_ring', 'The Faculty: new target', 'Debris recovered, and Plating with it. Build the Photon Ring passage on the Gear tab to open the Survey: more Strangelets, and real data.');
       }
       if (e.dest === 'ring' && s.trips.ring === 1) {
         s.flags.skirtSignal = true;
         slog(s, 'out', 'Signal at the horizon logged.');
-        event(s, 'skirt_signal', 'The Faculty: a signal at the Skirt', 'The ring data has a repeating pulse coming from the very edge of the horizon. Horizon cannot model what is out there. A Skirt passage, built from Optics, will get us there. Rook says: "Noting for the record that I said be careful."');
+        if (!e.auto) event(s, 'skirt_signal', 'The Faculty: a signal at the Skirt', 'The ring data has a repeating pulse coming from the very edge of the horizon. Horizon cannot model what is out there. A Skirt passage, built from Optics, will get us there. Rook says: "Noting for the record that I said be careful."');
         diary(s, 'someone is knocking on me from the inside. i did not know that was possible.');
       }
     } else {
@@ -1345,7 +1451,8 @@
         event(s, 'first_strand', name + ' is stranded', 'The Skirt grabbed them. Their signal is red and slow: minutes for them, hours for us. You can send a rescue from the Trips tab. Decode the radio logs to lower the rescue risk. If nobody can reach them, they will drift free on their own, much later.');
         diary(s, 'i held ' + name + ' for a moment. i did not mean anything by it. you are making that face. i can feel it.');
       } else {
-        event(s, 'strand_' + e.id, name + ' is stranded', d.name + ' went wrong. ' + summary + ' recovered. Send a rescue.');
+        if (e.auto) s.strand[s.strand.length - 1].quiet = true;      // v0.5.0: an unwatched trip never pops up
+        else event(s, 'strand_' + e.id, name + ' is stranded', d.name + ' went wrong. ' + summary + ' recovered. Send a rescue.');
         diary(s, e.raw ? W.caughtLine(s, name) : name + ' got caught again. you keep sending them to me. i keep catching them. we are in a pattern.');
       }
     }
@@ -2064,7 +2171,7 @@
     CREW_IDS.forEach(function (id) { var c = s.crew[id]; n.crew[id] = { status: 'ready', fatigue: 0, trips: c.trips, bond: c.bond, lines: c.lines }; });
     ['count', 'missed', 'tally', 'picks', 'last'].forEach(function (k) { n.ev[k] = s.ev[k]; });
     if (s.op.streak) n.op.streak = s.op.streak;
-    n.sig.n = s.sig.n; n.dive.n = s.dive.n; n.con.used = s.con.used; n.auto.reserve = s.auto.reserve;
+    n.sig.n = s.sig.n; n.dive.n = s.dive.n; n.con.used = s.con.used; n.auto.reserve = s.auto.reserve; n.auto.relay.order = s.auto.relay.order.slice();
     var part = m.shop.part ? keptPart(s) : -1, carry = m.shop.perk ? carryPick(s) : null;
     if (part >= 0) n.ws.parts = [s.ws.parts[part]];
     n.meta = { runs: m.runs + 1, bank: m.bank + gainE, earned: m.earned + gainE, shop: m.shop, keep: null, pick: null, carry: carry,
@@ -2394,6 +2501,14 @@
       seen[q.lead] = true; return q;
     });
     s.auto = { on: a.on === true && plans.some(Boolean), plans: plans, reserve: AUTO.mult[a.reserve] ? a.reserve : 'safe', why: typeof a.why === 'string' ? a.why : '', last: typeof a.last === 'string' ? a.last : '' };
+    var rl = a.relay && typeof a.relay === 'object' ? a.relay : {}, order = [];      // v0.5.0
+    (Array.isArray(rl.order) ? rl.order : []).concat(CREW_IDS).forEach(function (id) { if (CREW[id] && CREW_IDS.indexOf(id) >= 0 && order.indexOf(id) < 0) order.push(id); });
+    var ron = rl.on === true && !s.auto.on && plans.some(Boolean);
+    s.auto.relay = { on: ron, order: order, i: rl.i >= 0 && rl.i < order.length && rl.i % 1 === 0 ? rl.i : 0, prev: ron && CREW[rl.prev] ? rl.prev : null, why: typeof rl.why === 'string' ? rl.why : '' };
+    s.expeds.forEach(function (e) {
+      var b = e.rb;
+      if (b && !(b.h >= 0 && b.h <= RELAY.haulCap && b.tire > 0 && b.tire <= 1 && b.rest >= 0 && b.rest <= RELAY.rest)) delete e.rb;
+    });
     // trips already out from an older save get a rail; the one matching a saved plan takes that plan's rail
     var used = {}, loose = [];
     s.expeds.forEach(function (e) { if (e.rail >= 0 && e.rail < cap && e.rail % 1 === 0 && !used[e.rail]) used[e.rail] = true; else { delete e.rail; loose.push(e); } });
@@ -2460,7 +2575,7 @@
       if (!st.rescue && s.clock - st.since >= DRIFT_AFTER) {
         removeStrand(s, st);
         s.crew[st.crew].status = 'ready'; s.crew[st.crew].fatigue = 30;
-        event(s, 'drift_' + st.id, CREW[st.crew].name + ' drifted home', 'No rescue came in time. ' + CREW[st.crew].name + ' floated out of the shadow on their own, tired, with no relic. ' + RETURN_LINES[st.crew]);
+        if (!st.quiet) event(s, 'drift_' + st.id, CREW[st.crew].name + ' drifted home', 'No rescue came in time. ' + CREW[st.crew].name + ' floated out of the shadow on their own, tired, with no relic. ' + RETURN_LINES[st.crew]);
         slog(s, 'back', CREW[st.crew].name + ' drifted home without a rescue.', st.crew);
         diary(s, 'i let ' + CREW[st.crew].name + ' go. i was not asked to. it was not generosity.');
       }
@@ -2529,6 +2644,7 @@
     if (!Array.isArray(s.queue)) s.queue = [];
     if (!Array.isArray(s.diary)) s.diary = [];
     s.log = (Array.isArray(s.log) ? s.log : []).filter(function (d) { return d && typeof d.text === 'string' && isFinite(d.t); }).slice(-250);
+    s.log.forEach(function (d) { if (d.roll && !(typeof d.roll.k === 'string' && d.roll.n > 0 && d.roll.got && typeof d.roll.got === 'object')) delete d.roll; });
     s.log.forEach(function (d) { if (d.say && !(Array.isArray(d.say) && CREW[d.say[0]] && typeof d.say[1] === 'string')) delete d.say; });
     s.logN = s.logN > 0 && isFinite(s.logN) ? Math.floor(s.logN) : 0;
     s.logSeq = s.logSeq > 0 && isFinite(s.logSeq) ? Math.floor(s.logSeq) : 0;
@@ -2616,7 +2732,7 @@
     destUnlocked: destUnlocked, launchCost: launchCost, gearCost: gearCost, addCost: addCost, tripRisk: tripRisk, riskUnknown: riskUnknown,
     rescueRisk: rescueRisk, findStrand: findStrand, decodeCost: decodeCost, crewRisk: crewRisk, bayCap: bayCap, RAIL: RAIL, crewHome: crewHome,
     tripLoot: tripLoot, scoop: scoop, buy: buy, buyUpgrade: buyUpgrade, orbitCloser: orbitCloser, orbitBack: orbitBack, buildBay: buildBay,
-    launch: launch, launchAll: launchAll, railRows: railRows, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
+    launch: launch, launchAll: launchAll, railRows: railRows, AUTO: AUTO, autoCheck: autoCheck, autoReserve: autoReserve, setAuto: setAuto, hasPlan: hasPlan, setReserve: setReserve, RELAY: RELAY, setRelay: setRelay, moveRelay: moveRelay, relayCheck: relayCheck, relayBonus: relayBonus, relaySkip: relaySkip, startRescue: startRescue, decode: decode, decodeSeq: decodeSeq, decodePlay: decodePlay, DECODE: DECODE, STREAK: STREAK, petCats: petCats,
     serialize: serialize, deserialize: deserialize, migrate: migrate, catchUp: catchUp, exportSave: exportSave, importSave: importSave,
     diary: diary, words: W,
     SPARE: SPARE, SPARE_IDS: SPARE_IDS, SAL: SAL, BUILD: BUILD, BUILD_IDS: BUILD_IDS, HULL: HULL, newSal: newSal, built: built, needsBuild: needsBuild, allowGear: allowGear, slotCount: slotCount, slotDur: slotDur,

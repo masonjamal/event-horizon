@@ -37,7 +37,7 @@
   function uiEff() { return Math.min(uiPref(), screenW() / ((isBridge() ? 700 : 1040) * uiBase())); }
   function applyUi() { document.documentElement.style.setProperty('--ui', uiEff().toFixed(3)); document.documentElement.style.setProperty('--bz', uiBase()); var l = $('uival'); if (l) l.textContent = Math.round(uiPref() * 100) + '%' + (uiEff() < uiPref() - 0.005 ? ' (window too narrow for more)' : ''); }
   var sel = { oc: 'energy', orbit: null, len: 0, dest: 'debris', lead: null, diver: null, tether: false, shield: false, rations: false, probes: false, charts: false, raw: false, resc: {} };
-  var wasAuto = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
+  var wasAuto, wasRelay = false, stView = 'mods', wsArm = 0;      // v0.3.8: phone Station tab view; part buttons wake a moment after they appear
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- util ----------
@@ -276,6 +276,32 @@
     if (foot.trim()) lines.push(foot.trim());
     return lines.join('\n');
   }
+  var SKIP = { out: 'out', diving: 'diving', stranded: 'stranded', locked: 'locked this run', resting: 'resting' };
+  var GIVES = { pip: 'next gets +3% supplies and materials', flux: 'next pays 15% less energy', vik: 'next tires 20% less', rook: 'next has 3% less risk' };
+  function relayText() {
+    var r = S.auto.relay;
+    if (!E.hasPlan(S)) return 'Launch a trip once, then the crew can take turns.';
+    if (!r.on) return r.why ? 'Stopped: ' + stopText(r.why) : 'Leads take turns on your saved trips. Base pay plus order bonuses, only while the game is open.';
+    var lines = [];
+    for (var i = 0; i < E.bayCap(S); i++) {
+      var q = S.auto.plans[i], c = q && E.relayCheck(S, i), line = (E.bayCap(S) > 1 ? 'Rail ' + (i + 1) + ': ' : '');
+      if (!q) line += 'send a trip to save one.';
+      else {
+        line += E.DESTS[q.dest].name + '. ';
+        line += c.wait === 'nobody' ? 'Waiting for a lead.' : c.wait ? SHORT[c.wait] || WAIT[c.wait] : c.stop ? 'Stopping.' : 'Next: ' + E.CREW[c.lead].name + (c.bonus.why.length ? ' (' + c.bonus.why.join(', ') + ')' : '') + '.';
+      }
+      lines.push(line);
+    }
+    return lines.join('\n');
+  }
+  function relayRows() {
+    var o = S.auto.relay.order;
+    function arrow(id, by, ok) { return '<button class="pick mini" data-act="' + (by < 0 ? 'relup' : 'reldown') + '" data-id="' + id + '" data-f="rel' + by + id + '" aria-label="Move ' + E.CREW[id].name + (by < 0 ? ' earlier' : ' later') + '"' + (ok ? '' : ' disabled') + '>' + (by < 0 ? '\u25b2' : '\u25bc') + '</button>'; }
+    return '<div class="relorder">' + o.map(function (id, i) {
+      var slot = i === 0 ? 'First: +3% haul. ' : i === o.length - 1 ? 'Last: extra rest. ' : '';
+      return '<div class="row"><div><b class="small">' + (i + 1) + '. ' + E.CREW[id].name + '</b> <span class="muted small" data-bind="relwho:' + id + '"></span><div class="muted small">' + slot + 'Then ' + GIVES[id] + '.</div></div><div class="relbtns">' + arrow(id, -1, i > 0) + arrow(id, 1, i < o.length - 1) + '</div></div>';
+    }).join('') + '<div class="muted small">A bonded pair back to back: +3%. Haul bonuses stop at +5%.</div></div>';
+  }
   function bindText(key) {
     var p = key.split(':'), r = E.rates(S), i;
     switch (p[0]) {
@@ -370,6 +396,8 @@
       case 'stressl': return 'hull ' + (S.breach ? 'BREACH' : (r.drain > 0 ? '-' + (r.drain * 60).toFixed(2) + '/min' : 'steady')) + ' \u00b7 repair +' + (r.repair * 60).toFixed(1) + '/min';
       case 'syncst': return syncStatus();
       case 'autost': return autoText();
+      case 'relayst': return relayText();
+      case 'relwho': var sk = E.relaySkip(S, p[1]); return sk ? '\u00b7 ' + SKIP[sk] : '';
       case 'dvwait': return fmtTime(E.diveWait(S));
       case 'streak': return streakText();
       case 'catch': return '';
@@ -1549,7 +1577,10 @@
     // planner (folds away while every rail is out)
     var full = S.expeds.length >= E.bayCap(S);
     var autorow = '<div class="row autorow"><div><b>Repeat last trip</b><div class="muted small" data-bind="autost"></div></div>' +
-      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>';
+      '<button class="pick mini' + (S.auto.on ? ' on' : '') + '" data-act="auto" aria-label="Repeat last trip" aria-pressed="' + S.auto.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.on ? 'On' : 'Off') + '</button></div></div>' +
+      '<div class="row autorow"><div><b>Crew relay</b><div class="muted small" data-bind="relayst"></div></div>' +
+      '<button class="pick mini' + (S.auto.relay.on ? ' on' : '') + '" data-act="relay" aria-label="Crew relay" aria-pressed="' + S.auto.relay.on + '"' + (E.hasPlan(S) && !E.noRepeat(S) ? '' : ' disabled') + '>' + (S.auto.relay.on ? 'On' : 'Off') + '</button></div>' +
+      (E.hasPlan(S) ? relayRows() : '');
     var crew = '<h2>Crew</h2>' + E.CREW_IDS.map(crewCard).join('');
     h += '<h2>Plan an expedition</h2>';
     if (full) h += '<button type="button" class="btn alt" data-act="planopen" aria-expanded="' + planOpen + '" style="margin:0 0 10px">' + (planOpen ? 'Hide the planner' : 'Every rail is out \u00b7 show the planner') + '</button>';
@@ -1723,7 +1754,7 @@
   }
 
   function sigNow() {
-    return [homeKey(), tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
+    return [homeKey(), tipNow() ? tipNow().id : '', S.set.tut, S.auto.on, S.auto.why, S.auto.reserve, S.auto.relay.on, S.auto.relay.why, S.auto.relay.order.join(), S.auto.plans.map(function (p) { return p ? planText(p) : ''; }).join('|'), E.bayCap(S), tab, isWide(), S.queue.length, !!awayReport, Object.keys(S.upg).length, S.bld.collector, S.bld.lab, S.bld.farm, S.orbit, S.bayBuilt, !!S.flags.signal,
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       bridgeN(), bridgePref(), holeLeft(), screenW() >= 1500, E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
@@ -1869,6 +1900,9 @@
       case 'raw': sel.raw = !sel.raw; if (sel.raw) E.KIT_IDS.forEach(function (k) { sel[k] = false; }); break;
       case 'launch': r = E.launch(S, sel.dest, sel.lead, gearSel(), undefined, false, selLen()); if (r.ok) clearGear(); break;
       case 'auto': r = E.setAuto(S, !S.auto.on); break;
+      case 'relay': r = E.setRelay(S, !S.auto.relay.on); break;
+      case 'relup': r = E.moveRelay(S, id, -1); break;
+      case 'reldown': r = E.moveRelay(S, id, 1); break;
       case 'setres': r = E.setReserve(S, id); break;
       case 'stview': stView = id; window.scrollTo(0, 0); break;
       case 'wsbuy': r = E.wsBuy(S, id); if (r.ok) wsArm = Date.now() + 700; break;
@@ -2226,7 +2260,8 @@
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
     if (wasAuto && !S.auto.on && S.auto.why) toast('Repeat trip stopped.');
-    wasAuto = S.auto.on;
+    if (wasRelay && !S.auto.relay.on && S.auto.relay.why) toast('Crew relay stopped.');
+    wasAuto = S.auto.on; wasRelay = S.auto.relay.on;
     milestones();
     window.EHHum.weather(E.words.weather(S));
     sampleHist(false);
