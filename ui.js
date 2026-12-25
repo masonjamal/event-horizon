@@ -18,6 +18,7 @@
   }
   var FPSKEY = 'eh_fps_v1', FPS = [['60', '60'], ['120', '120'], ['165', '165'], ['max', 'Max']];
   function fpsPref() { var v = '60'; try { v = localStorage.getItem(FPSKEY) || '60'; } catch (e) {} return v === '120' || v === '165' || v === 'max' ? v : '60'; }
+  var FSKEY = 'eh_fullscreen_v1';      // v0.4.2.2
   var BGKEY = 'eh_scene_bg_v1';      // v0.3.7.1: Background scene (Full / Slow / Pause), this device only, never in the save
   function bgPref() { var m = 'full'; try { m = localStorage.getItem(BGKEY) || 'full'; } catch (e) {} return m === 'slow' || m === 'pause' ? m : 'full'; }
   function uiPref() { var u = 1; try { u = +localStorage.getItem(UIKEY) || 1; } catch (e) {} return Math.max(0.7, Math.min(1.4, u)); }
@@ -1655,6 +1656,8 @@
       '<div class="row" style="margin-top:12px"><div><b>Tune-in notes</b><div class="muted small">A tone for each colour. This device only.</div></div>' +
       '<button class="pick mini' + (soundOn() ? ' on' : '') + '" data-act="dgsound" aria-pressed="' + soundOn() + '">' + (soundOn() ? 'On' : 'Off') + '</button></div>' +
       volRow('dgvol', 'Note volume', dgVol()) + '<div style="margin-bottom:12px"></div>' +
+      (fsCan() ? '<div class="row" style="margin-bottom:12px"><div><b>Full screen</b><div class="muted small">Hides the status and navigation bars. After you reopen the app, your first tap brings it back. This device only.</div></div>' +
+      '<button class="pick mini' + (fsPref() ? ' on' : '') + '" data-act="setfull" aria-pressed="' + fsPref() + '">' + (fsPref() ? 'On' : 'Off') + '</button></div>' : '') +
       '<div class="row" style="margin-bottom:12px"><div><b>Mute in the background</b><div class="muted small">No hum or notes while another window or app is in front. A stream capturing game audio goes quiet too. This device only.</div></div>' +
       '<button class="pick mini' + (window.EHHum.muteBg() ? ' on' : '') + '" data-act="setmute" aria-pressed="' + window.EHHum.muteBg() + '">' + (window.EHHum.muteBg() ? 'On' : 'Off') + '</button></div>' +
       '<div class="row" style="margin-bottom:12px"><div><b>Tutorial tips</b><div class="muted small">Vik explains things as they come up.</div></div>' +
@@ -1728,7 +1731,7 @@
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
-      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, JSON.stringify([S.meta.runs, S.meta.bank, S.meta.shop, S.meta.keep, S.meta.pick, S.meta.signal, S.meta.chal, S.meta.pickRun, S.meta.rerolls, S.meta.lead, !!fallAnim]), E.fallWhy(S), showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), window.EHHum.muteBg(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg, JSON.stringify(S.pw), JSON.stringify(S.post), S.al.cur ? S.al.cur.sys + S.al.cur.exp : ''].join('|');
+      !!S.flags.deep, S.obs.rings, S.obs.lv.reduce(function (a, b) { return a + b; }, 0), S.op.active ? S.op.active.id : '', S.op.streak || 0, E.opSolvedCount(S), S.op.frontier, JSON.stringify([S.meta.runs, S.meta.bank, S.meta.shop, S.meta.keep, S.meta.pick, S.meta.signal, S.meta.chal, S.meta.pickRun, S.meta.rerolls, S.meta.lead, !!fallAnim]), E.fallWhy(S), showAllRings, S.set.qty, S.set.fmt, S.set.hold, S.set.haptics, S.set.lite, bgPref(), window.EHHum.pref(), window.EHHum.muteBg(), fsPref(), S.set.fold.solved, S.set.fold.tuned, JSON.stringify(S.pin), syShow, !!(sy && sy.cfg()), !!(sy && sy.other()), S.con.night, S.con.alert, coverAt > 0, conHelp, icom ? icom.text : '', swMsg, JSON.stringify(S.pw), JSON.stringify(S.post), S.al.cur ? S.al.cur.sys + S.al.cur.exp : ''].join('|');
   }
 
   // v0.3.5: on a wide window (PC) the tabs show side by side in three columns; narrow screens keep the single column + bottom nav.
@@ -1843,6 +1846,7 @@
       case 'post': r = E.postLead(S, id, el.getAttribute('data-who')); buzz(); break;
       case 'answer': r = E.answerAlert(S); buzz(); break;
       case 'algo': goAlert(); return;
+      case 'setfull': fsSet(!fsPref()); break;
       case 'setmute': window.EHHum.setMuteBg(!window.EHHum.muteBg()); break;
       case 'buy': r = E.buyQty(S, id, S.set.qty); break;
       case 'upg': r = E.buyUpgrade(S, id); break;
@@ -2093,26 +2097,25 @@
   window.addEventListener('pointercancel', function () { uiDrag = false; });
   window.addEventListener('resize', applyUi);
 
-  // v0.3.14.1: a phone on its side, in the installed app, goes truly full screen so the camera side is not a black bar.
-  // Android only allows that from a tap. Upright goes back to normal. Swiping out is respected until the next turn.
-  (function () {
-    if (!window.matchMedia || !document.documentElement.requestFullscreen) return;
-    var side = matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
-    var app = matchMedia('(display-mode: standalone)').matches;      // read once: full screen changes the display mode
-    var mine = false, done = false;
-    document.addEventListener('click', function () {
-      if (!app || done || !side.matches || document.fullscreenElement) return;
-      var p = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      if (p && p.then) p.then(function () { mine = done = true; }, function () {});
-    }, true);
-    function turned() {
-      if (side.matches) return;
-      done = false;
-      if (mine && document.fullscreenElement) document.exitFullscreen().catch(function () {});
-      mine = false;
-    }
-    if (side.addEventListener) side.addEventListener('change', turned); else side.addListener(turned);
-  })();
+  // v0.4.2.2: full screen is a setting (this device only). Browsers only allow it from a tap, so after reopening the app or coming back to it,
+  // the next tap puts it back. Swiping out is respected until then.
+  var fsDone = false;
+  function fsCan() { return !!document.documentElement.requestFullscreen; }
+  function fsPref() { try { return localStorage.getItem(FSKEY) === '1'; } catch (e) { return false; } }
+  function fsEnter() {
+    if (!fsCan() || document.fullscreenElement) { fsDone = true; return; }
+    var p = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (p && p.then) p.then(function () { fsDone = true; }, function () {});
+  }
+  function fsSet(on) {
+    try { localStorage.setItem(FSKEY, on ? '1' : '0'); } catch (e) {}
+    if (on) fsEnter(); else if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+  }
+  document.addEventListener('click', function (ev) {
+    if (fsDone || !fsPref() || (ev.target.closest && ev.target.closest('[data-act="setfull"]'))) return;
+    fsEnter();
+  }, true);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) fsDone = false; });
 
   // ---------- v0.4.0: hold to fall in ----------
   var fallHold = null, FALL_HOLD = 1600, fallAnim = null;
