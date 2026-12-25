@@ -40,8 +40,7 @@ try:
 
             def tap(sel):
                 el = pg.locator(sel).first
-                el.scroll_into_view_if_needed()
-                el.click()
+                el.click()      # click scrolls by itself and retries if a redraw swaps the button under it
                 pg.wait_for_timeout(120)
 
             def over():
@@ -58,6 +57,14 @@ try:
             tap('[data-act=dvspecial]')
             ck(name + ': scout names the next steps', pg.locator('.dmap small').count() > 0)
             shot('map')
+            for theme in ['light', 'dark']:
+                low = pg.evaluate('''(t) => { document.documentElement.setAttribute('data-theme', t);
+                  const lum = c => { const v = c.match(/[\\d.]+/g).slice(0, 3).map(n => { n /= 255; return n <= .03928 ? n / 12.92 : Math.pow((n + .055) / 1.055, 2.4); }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+                  return [...document.querySelectorAll('.dnode')].map(e => { const s = getComputedStyle(e), a = lum(s.color), b = lum(s.backgroundColor); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); }).filter(r => r < 4.5).length; }''', theme)
+                ck(name + ': node text readable (' + theme + ')', low == 0, low)
+                shot('map_' + theme)
+            ck(name + ': one set of choices at a time', pg.locator('.drow.now').count() == 1 and pg.locator('.drow:has(button)').count() == 1)
+            ck(name + ': choices sit above the path taken', pg.evaluate('''() => { const r = [...document.querySelectorAll('.drow')], n = r.findIndex(e => e.classList.contains('now')); return r.slice(0, n).every(e => e.querySelector('.ahead')); }'''))
             worst, floors, seen_node, guard = over(), 0, False, 0
             while pg.evaluate('() => !!__EH.S.dive.cur') and guard < 60:
                 guard += 1

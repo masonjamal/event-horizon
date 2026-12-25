@@ -1437,16 +1437,20 @@
     var o = E.DIVE_BAG.filter(function (k) { return b[k]; }).map(function (k) { return b[k] + ' ' + (E.SPARE[k] ? E.SPARE[k].name : k === 'exotic' ? 'Strangelets' : k === 'lens' ? 'lens glass' : k); });
     return o.join(', ') || 'empty';
   }
+  // v0.4.2.1: climbs from the bottom up and shows one set of choices at a time. Under it, only the path taken; above it, only what Rook scouted.
   function diveMap(r) {
-    return '<div class="dmap" aria-label="Dive map">' + r.map.map(function (row, t) {
-      var known = E.diveSeen(S, t), can = t === r.step && r.phase === 'map' ? E.diveReach(S) : [];
-      return '<div class="drow' + (t === r.step && r.phase !== 'deeper' ? ' now' : '') + '">' + row.map(function (id, i) {
-        var f = E.diveInfo(id), took = r.path[t] === i || (row.length === 1 && t < r.step), lab = known ? E.DIVE_TYPES[f.type] : '\u00b7\u00b7\u00b7';
-        var cls = 'dnode' + (took ? ' took' : t < r.step ? ' gone' : ''), ic2 = '<i aria-hidden="true">' + (known ? E.DIVE_ICON[f.type] : '\u25cb') + '</i>';
-        if (can.indexOf(i) >= 0) return '<button type="button" class="' + cls + ' open" data-act="dvgo" data-id="' + i + '" data-f="dv' + t + '-' + i + '">' + ic2 + lab + (t < r.scout ? '<small>' + f.title + '</small>' : '') + '</button>';
-        return '<span class="' + cls + '">' + ic2 + lab + (known && t > r.step && t < r.scout ? '<small>' + f.title + '</small>' : '') + '</span>';
-      }).join('') + '</div>';
-    }).join('') + '</div>';
+    var h = '';
+    for (var t = Math.min(r.map.length - 1, Math.max(r.step, r.scout - 1)); t >= 0; t--) {
+      var row = r.map[t], now = t === r.step && r.phase === 'map', ahead = t > r.step, can = now ? E.diveReach(S) : [], out = '';
+      row.forEach(function (id, i) {
+        var f = E.diveInfo(id), ic2 = '<i aria-hidden="true">' + E.DIVE_ICON[f.type] + '</i>', lab = E.DIVE_TYPES[f.type] + (t < r.scout && t >= r.step ? '<small>' + f.title + '</small>' : '');
+        if (now) { if (can.indexOf(i) >= 0) out += '<button type="button" class="dnode open" data-act="dvgo" data-id="' + i + '" data-f="dv' + t + '-' + i + '">' + ic2 + lab + '</button>'; }
+        else if (ahead) out += '<span class="dnode ahead">' + ic2 + lab + '</span>';
+        else if (r.path[t] === i) out += '<span class="dnode took">' + ic2 + E.DIVE_TYPES[f.type] + '</span>';
+      });
+      if (out) h += '<div class="drow' + (now ? ' now' : '') + '">' + out + '</div>';
+    }
+    return '<div class="dmap" aria-label="Dive path, climbing upward">' + h + '</div>';
   }
   function diveCard() {
     if (!E.diveOpen(S)) return '';
