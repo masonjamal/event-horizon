@@ -6,7 +6,7 @@ function st() {
   s.sal.built.pskirt = true; s.res.supplies = 5000; s.res.research = 1e5;
   return s;
 }
-ck('schema 10, version 0.5.0', E.newState().v === 10 && E.GAME_VERSION === '0.5.0');
+ck('schema 10, version 0.5.0.1', E.newState().v === 10 && E.GAME_VERSION === '0.5.0.1');
 ck('dive opens with the Skirt', E.diveOpen(st()) && !E.diveOpen(E.newState()));
 // play a whole dive with a policy: 'first' | 'greedy' | 'deep'
 function play(s, lead, pol, fire) {
