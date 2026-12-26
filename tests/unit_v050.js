@@ -10,7 +10,7 @@ function st() {
   return s;
 }
 const run = (s, sec, rng) => E.advance(s, sec, rng || never);
-ck('schema 10, version 0.5.0.1', E.newState().v === 10 && E.GAME_VERSION === '0.5.0.1');
+ck('schema 10, version 0.5.0.2', E.newState().v === 10 && E.GAME_VERSION === '0.5.0.2');
 ck('relay is off by default', !E.newState().auto.relay.on);
 { const s = st(); run(s, 120); ck('nothing sends with both off', s.expeds.length === 0 && s.log.length === 0); }
 { // order and rotation

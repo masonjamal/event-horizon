@@ -44,7 +44,7 @@ try:
                 pg.wait_for_timeout(120)
 
             def over():
-                return pg.evaluate("() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.dive, .dive *')].map(e => e.scrollWidth - e.clientWidth))")
+                return pg.evaluate("() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.dive, .dive *, #descent, #descent *')].map(e => e.scrollWidth - e.clientWidth))")
 
             def shot(tag):
                 if SHOTS:
@@ -80,6 +80,7 @@ try:
                 else:
                     tap('[data-act=dvbank]')
                 worst = max(worst, over())
+            tap('[data-act=dvclose][data-f=dvdone]')
             ck(name + ': dive finishes by tapping', not pg.evaluate('() => !!__EH.S.dive.cur'), guard)
             ck(name + ': went one floor deeper', floors == 1, floors)
             ck(name + ': nothing overflows', worst <= 0, worst)

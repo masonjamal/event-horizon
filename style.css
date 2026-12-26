@@ -567,3 +567,38 @@ body.calm .stn .glyph *, body.calm .radar .sweep, body.calm::after { animation: 
 .console .orow.first { margin-top: 0; border-top: 0; padding-top: 0; }
 @media (prefers-reduced-motion: reduce) { #dish.sending { animation: none; } #syncline { transition: none; } }
 body.calm #dish.sending { animation: none; }
+
+/* v0.5.0.2: the dive page. Over the game, under alerts, toasts and dialogs. On the Bridge it takes only the screen Trips is on. */
+.posts .pick.away { opacity: .55; border-style: dashed; }
+#descent:empty { display: none; }
+#descent { position: fixed; inset: 0; z-index: 28; background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "head" "side" "main" "foot"; gap: 8px;
+  padding: calc(8px + var(--safe-t)) calc(12px + env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) calc(12px + env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+body.alerting #descent { padding-top: calc(46px + var(--safe-t)); }
+.dvhead { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dvside { grid-area: side; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.dvhull .bar { margin-top: 3px; height: 10px; }
+.dvmain { grid-area: main; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.dvcol { flex: 1 0 auto; display: flex; flex-direction: column; width: 100%; max-width: 680px; margin: 0 auto; }
+.dvcol > .btn { flex: none; }
+#descent .dmap { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+#descent button.dnode.open { min-height: 96px; }
+.dvhint { text-align: center; margin-top: 8px; }
+.dvfoot { grid-area: foot; width: 100%; max-width: 680px; margin: 0 auto; }
+.dvfoot .btn { margin: 6px 0 0; }
+.dvdone { grid-row: 2 / -1; grid-column: 1 / -1; align-self: center; justify-self: center; width: 100%; max-width: 480px; }
+@media (orientation: landscape) {
+  #descent { grid-template-columns: minmax(200px, 32%) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head head" "side main" "foot main"; column-gap: 16px; }
+  .dvside { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .dvfoot { min-height: 0; overflow-y: auto; align-self: start; max-height: 100%; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #descent .dmap { justify-content: flex-start; }
+  #descent button.dnode.open { min-height: 64px; }
+  .dvside { gap: 4px; } .dvfoot .btn { min-height: 0; padding: 6px 8px; }
+}
+@media (min-width: 1000px) {
+  body.bridge #descent { left: 66.6667%; }
+  body.bridge2 #descent { left: 0; right: 50%; }
+  body.bridge2.holeleft #descent { left: 50%; right: 0; }
+}
+@media (min-height: 700px) { #descent button.dnode.open { min-height: 150px; font-size: 19px; } #descent button.dnode.open i { font-size: 32px; } }

@@ -7,7 +7,7 @@
   var DIVE = typeof module !== 'undefined' && module.exports ? require('./dive.js') : root.EHDive;
 
   var VERSION = 10;                  // save schema (storage key stays eh_save_v1; migrate() upgrades old saves)
-  var GAME_VERSION = '0.5.0.1';
+  var GAME_VERSION = '0.5.0.2';
   var OFFLINE_CAP = 12 * 3600;      // seconds of offline progress we honor
   var DILATION_RATIO = 30;          // stranded crew: 1 s for them = 30 s for us
 
@@ -2489,7 +2489,7 @@
     var a = s.auto && typeof s.auto === 'object' && !Array.isArray(s.auto) ? s.auto : {};
     function clean(p) {
       if (!p || typeof p !== 'object' || !DESTS[p.dest] || !CREW[p.lead]) return null;
-      var plan = { dest: p.dest, lead: p.lead, gear: {} };
+      var plan = { dest: p.dest, lead: p.lead, gear: {}, len: p.len >= 0 && p.len <= 3 && p.len % 1 === 0 ? p.len : 0 };
       GEAR_IDS.forEach(function (id) { if (p.gear && p.gear[id] === true) plan.gear[id] = true; });
       if (isRaw(p.gear)) plan.gear.raw = true;
       return plan;

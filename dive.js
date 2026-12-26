@@ -235,7 +235,8 @@
       }
       var c = s.crew[r.lead], name = E.CREW[r.lead].name;
       c.status = 'ready'; c.fatigue = Math.min(100, c.fatigue + (r.rested ? D.restTire : D.tire));
-      s.dive.last = why + ' ' + name + ' brought home ' + (out.join(', ') || 'a good story') + '.';
+      var steps = r.path.length;
+      s.dive.last = why + ' ' + name + ' brought home ' + (out.join(', ') || 'a good story') + '. ' + (steps >= r.map.length ? (steps - 1) + ' steps + finale' : steps + (steps === 1 ? ' step' : ' steps')) + (r.floor ? ' + ' + r.floor + ' deep' : '') + ', hull ' + Math.round(r.hull) + '.';
       K.slog(s, 'back', s.dive.last, r.lead);
       s.dive.cur = null;
       return ok(s.dive.last);

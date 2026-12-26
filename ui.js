@@ -97,13 +97,18 @@
   }
 
   function syLock(p, what) { toast('Syncing\u2026'); p.then(function (r) { syncMsg(r, what); }, function () { toast('Sync hit an error.'); }); }
+  function diveDone(r) {      // the page shows its own messages; a finished dive leaves the summary up
+    if (!r.ok) return;
+    if (dvOpen && !S.dive.cur) dvEnd = r.msg;
+    if (dvOpen) r.msg = '';
+  }
   function buzz() {      // a very short haptic tick on a buy (Android; iPhone ignores it). Off switch in More.
     if (S && S.set && S.set.haptics && navigator.vibrate) { try { navigator.vibrate(6); } catch (e) {} }
   }
 
   // ---------- cloud sync (v0.3.3) ----------
   function adoptCloud(ns, info) {       // another save won: switch to it quietly (the one we left is kept: More > Cloud sync > Swap)
-    stopHold();
+    stopHold(); dvEnd = '';
     S = ns; setRun(); lastSave = 0; nextCache = null; lastSig = ''; tuneCache.t = 0; rdCache.t = 0;
     lastDiary = S.diary[S.diary.length - 1];
     save(true); syncLite();
@@ -399,6 +404,7 @@
       case 'relayst': return relayText();
       case 'relwho': var sk = E.relaySkip(S, p[1]); return sk ? '\u00b7 ' + SKIP[sk] : '';
       case 'dvwait': return fmtTime(E.diveWait(S));
+      case 'dvhull': return String(Math.round(S.hull));
       case 'streak': return streakText();
       case 'catch': return '';
     }
@@ -559,7 +565,8 @@
         '<span class="cells" aria-hidden="true">' + cells + '</span><button type="button" class="pick mini" data-act="pw" data-id="' + k + '" data-d="1" data-f="pwp-' + k + '" aria-label="More power to ' + st.name + '"' + (S.pw[k] >= E.PW.max ? ' disabled' : '') + '>+</button>' +
         '<small class="muted">' + st.feeds + ' ' + (pc > 0 ? '+' : pc < 0 ? '\u2212' : '\u00b1') + Math.abs(pc) + '%</small></div></div>' +
         '<div class="posts" role="group" aria-label="Post to ' + st.name + '">' + E.CREW_IDS.map(function (c) {
-          return '<button type="button" class="pick mini' + (id === c ? ' on' : '') + '" data-act="post" data-id="' + k + '" data-who="' + c + '" data-f="post-' + k + '-' + c + '" aria-pressed="' + (id === c) + '"' + (id !== c && !E.crewHome(S, c) ? ' disabled' : '') + '>' + E.CREW[c].name + '</button>';
+          var gone = id === c && !E.crewHome(S, c);
+          return '<button type="button" class="pick mini' + (id === c ? ' on' : '') + (gone ? ' away' : '') + '" data-act="post" data-id="' + k + '" data-who="' + c + '" data-f="post-' + k + '-' + c + '" aria-pressed="' + (id === c) + '"' + (id !== c && !E.crewHome(S, c) ? ' disabled' : '') + '>' + E.CREW[c].name + (gone ? '<small>away</small>' : '') + '</button>';
         }).join('') + '</div>' +
         (hot ? '<button type="button" class="btn go answer" data-act="answer" data-f="answer"><b>' + esc(al.text) + '</b> \u00b7 <span data-bind="alpay"></span> \u00b7 <span data-bind="alleft"></span></button>' : '') + '</div>';
     });
@@ -578,6 +585,7 @@
   function goAlert() {
     if (!S.al.cur) return;
     var k = S.al.cur.sys;
+    if (dvOpen && !(isWide() && bridgeN() === 3)) { closeDive(); render(); }
     if (!isWide()) { tab = 'station'; stView = 'con'; window.scrollTo(0, 0); render(); }
     var row = document.querySelector('.stn[data-station="' + k + '"]');
     if (row) { row.scrollIntoView({ block: 'center' }); var b = row.querySelector('.answer'); if (b) b.focus({ preventScroll: true }); }
@@ -1497,26 +1505,60 @@
       if (sel.diver) h += '<div class="muted small" style="margin-top:6px">Once per dive: <b>' + E.DIVE_SPECIAL[sel.diver].name + '</b>. ' + E.DIVE_SPECIAL[sel.diver].desc + '</div>';
       return h + '<button class="btn go" data-act="dvstart" data-can="dive">Dive \u00b7 ' + costH(E.diveCost(S)) + '</button></div>';
     }
-    var who = E.CREW[r.lead], where = r.floor ? 'Deep floor ' + r.floor + ' of ' + E.DIVE.floors : 'Step ' + Math.min(r.step + 1, r.map.length) + ' of ' + r.map.length;
-    h += '<div class="row"><div>' + dot(r.lead) + '<b>' + who.name + '</b></div><div class="small muted">' + where + '</div></div>' +
-      '<div class="small" style="margin-top:6px">Dive hull ' + Math.round(r.hull) + '</div><div class="bar hull' + (r.hull < 30 ? ' low' : '') + '"><i style="width:' + Math.round(r.hull) + '%"></i></div>' +
-      '<div class="small muted" style="margin-top:6px">In the bag: ' + lootText(r.bag) + '</div>';
-    var map = r.floor ? '' : diveMap(r);
-    if (r.phase === 'map') h += map;      // once you are somewhere, the event sits on top and the map moves under it
-    if (r.said) h += '<div class="log">' + esc(r.said) + '</div>';
-    if (r.phase === 'map') h += '<div class="small muted" style="margin-top:8px">Pick where to go. Every step costs some hull to the tides.</div>';
+    return h + '<div class="row"><div>' + dot(r.lead) + '<b>' + E.CREW[r.lead].name + '</b> is down</div><div class="small muted">' + diveWhere(r) + ' \u00b7 hull ' + Math.round(r.hull) + '</div></div>' +
+      '<button class="btn go" data-act="dvopen" data-f="dvopen">Open dive</button></div>';
+  }
+  // v0.5.0.2: the dive has its own page over the game. Closing it leaves the dive as it is.
+  var dvOpen = false, dvEnd = '', dvPop = false, dvHtml = '';
+  function diveWhere(r) { return r.floor ? 'Deep floor ' + r.floor + ' of ' + E.DIVE.floors : 'Step ' + Math.min(r.step + 1, r.map.length) + ' of ' + r.map.length; }
+  function openDive() {
+    if (!S.dive.cur) return;
+    dvOpen = true; dvEnd = '';
+    try { if (!(history.state && history.state.dv)) history.pushState({ dv: 1 }, ''); } catch (e) {}
+  }
+  function closeDive() {
+    if (!dvOpen) return;
+    dvOpen = false; dvEnd = '';
+    try { if (history.state && history.state.dv) { dvPop = true; history.back(); } } catch (e) {}
+  }
+  function hullBar(label, v, bind) {
+    return '<div class="dvhull"><div class="row small"><span>' + label + '</span><b' + (bind ? ' data-bind="dvhull"' : '') + '>' + Math.round(v) + '</b></div>' +
+      '<div class="bar hull' + (v < 30 ? ' low' : '') + '"><i' + (bind ? ' data-bar="hull"' : '') + ' style="width:' + Math.round(v) + '%"></i></div></div>';
+  }
+  function descentHtml() {
+    var r = S.dive.cur, back = '<button type="button" class="pick mini" data-act="dvclose" data-f="dvclose">\u2190 Back</button>';
+    if (!r) return '<div class="dvhead">' + back + '<b>The Descent</b></div><div class="dvdone"><div class="card"><b>Dive over</b><div class="log">' + esc(dvEnd) + '</div>' +
+      '<button class="btn go" data-act="dvclose" data-f="dvdone">Back to Trips</button></div></div>';
+    var main = r.said ? '<div class="log">' + esc(r.said) + '</div>' : '';
+    if (r.phase === 'map') main = diveMap(r) + main + '<div class="small muted dvhint">Pick where to go. Every step costs some hull to the tides.</div>';
     if (r.phase === 'node') {
       var f = E.diveInfo(r.node), line = E.diveLine(S);
-      h += '<div class="dnow"><small class="muted">' + E.DIVE_TYPES[f.type] + '</small><br><b>' + f.title + '</b><div class="small">' + esc(f.text) + '</div>' + (line ? '<div class="small say">' + dot(r.lead) + esc(line) + '</div>' : '') + '</div>' +
+      main += '<div class="dnow"><small class="muted">' + E.DIVE_TYPES[f.type] + '</small><br><b>' + f.title + '</b><div class="small">' + esc(f.text) + '</div>' + (line ? '<div class="small say">' + dot(r.lead) + esc(line) + '</div>' : '') + '</div>' +
         E.diveChoices(S).map(function (c) { return '<button class="btn choice" data-act="dvpick" data-id="' + c.id + '" data-can="dvc:' + c.id + '"' + (c.can ? '' : ' disabled') + '><b>' + c.label + '</b>' + (c.desc ? '<br><span class="small muted">' + mk(c.desc) + '</span>' : '') + '</button>'; }).join('');
     }
     if (r.phase === 'deeper') {
       var more = r.floor < E.DIVE.floors;
-      h += '<div class="dnow"><b>' + (r.floor ? 'Still on the line' : 'The finale is done') + '</b><div class="small">' + (more ? 'Go deeper for richer salvage under harsher tides (-' + E.diveTide(S, E.DIVE.deepTide[r.floor]) + ' hull), or bank and leave. If the hull gives out you lose half of the deeper loot.' : 'This is as deep as the line goes.') + ' Nobody dies.</div></div>' +
+      main += '<div class="dnow"><b>' + (r.floor ? 'Still on the line' : 'The finale is done') + '</b><div class="small">' + (more ? 'Go deeper for richer salvage under harsher tides (-' + E.diveTide(S, E.DIVE.deepTide[r.floor]) + ' hull), or bank and leave. If the hull gives out you lose half of the deeper loot.' : 'This is as deep as the line goes.') + ' Nobody dies.</div></div>' +
         '<button class="btn go" data-act="dvbank">Bank it and leave</button>' + (more ? '<button class="btn" data-act="dvdeep">Go deeper</button>' : '');
     }
-    if (E.diveSpecialCan(S)) h += '<button class="btn alt" data-act="dvspecial"><b>' + E.DIVE_SPECIAL[r.lead].name + '</b><br><span class="small muted">' + E.DIVE_SPECIAL[r.lead].desc + ' Once per dive.</span></button>';
-    return h + (r.phase === 'map' ? '' : map) + '</div>';
+    if (r.phase !== 'map' && !r.floor) main += diveMap(r);
+    var sp = E.DIVE_SPECIAL[r.lead], can = E.diveSpecialCan(S);
+    return '<div class="dvhead">' + back + '<div>' + dot(r.lead) + '<b>' + E.CREW[r.lead].name + '</b></div><div class="small muted">' + diveWhere(r) + '</div></div>' +
+      '<div class="dvside">' + hullBar('Dive hull', r.hull) + hullBar('Station hull', S.hull, true) + '</div>' +
+      '<div class="dvmain"><div class="dvcol">' + main + '</div></div>' +
+      '<div class="dvfoot"><div class="small dvbag"><span class="muted">In the bag:</span> ' + lootText(r.bag) + '</div>' +
+      '<button type="button" class="btn alt" data-act="dvspecial" data-f="dvspecial"' + (can ? '' : ' disabled') + '><b>' + sp.name + '</b>' + (can ? '' : ' <span class="tag">' + (r.used ? 'used' : 'not here') + '</span>') + '<br><span class="small muted">' + sp.desc + ' Once per dive.</span></button></div>';
+  }
+  function renderDive() {
+    var el = $('descent'); if (!el) return;
+    if (dvOpen && !S.dive.cur && !dvEnd) closeDive();
+    var html = dvOpen ? descentHtml() : '';
+    document.body.classList.toggle('diving', dvOpen);
+    if (html === dvHtml) return;
+    var m = el.querySelector('.dvmain'), top = m ? m.scrollTop : 0, at = el.getAttribute('data-at') || '', now = dvOpen && S.dive.cur ? [S.dive.cur.step, S.dive.cur.phase, S.dive.cur.floor].join() : '';
+    el.innerHTML = dvHtml = html;
+    el.setAttribute('data-at', now);
+    if (at === now && (m = el.querySelector('.dvmain'))) m.scrollTop = top;      // same place: keep the scroll; a new place starts at the top
   }
   function pBook() {
     var n = E.bookCount(S), h = '<div class="card"><b>Discovery book</b> <span class="tag">' + n.have + ' of ' + n.all + '</span><div class="muted small">Fills as you dive. It stays with you through a fall.</div></div>';
@@ -1758,7 +1800,7 @@
       S.expeds.map(function (e) { return e.id + ':' + E.beatOpen(S, e) + (e.beats ? e.beats.filter(function (b) { return b.done; }).length : ''); }).join(), E.beatQueue(S).id + '+' + E.beatQueue(S).more, dg ? dg.sid + ':' + dg.idx : '', soundOn(),
       S.strand.map(function (t) { return t.id + ':' + t.logs.length + ':' + t.logs.filter(function (l) { return l.decoded; }).length + ':' + (t.rescue ? 1 : 0); }).join(),
       bridgeN(), bridgePref(), holeLeft(), screenW() >= 1500, E.CREW_IDS.map(function (id) { return S.crew[id].status + (S.crew[id].bond || '') + S.crew[id].trips; }).join(),
-      S.diary.length, S.logSeq, logSec, JSON.stringify(S.dive.cur), S.dive.n, S.dive.last, E.diveOpen(S), E.diveWait(S) > 0, sel.diver, E.CREW_IDS.map(function (id) { return S.crew[id].fatigue > E.DIVE.tired; }).join(), E.bookCount(S).have, S.words.thread, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
+      S.diary.length, S.logSeq, logSec, dvOpen, dvEnd, JSON.stringify(S.dive.cur), S.dive.n, S.dive.last, E.diveOpen(S), E.diveWait(S) > 0, sel.diver, E.CREW_IDS.map(function (id) { return S.crew[id].fatigue > E.DIVE.tired; }).join(), E.bookCount(S).have, S.words.thread, (E.words.chatter(S, E.CREW_IDS) || { key: '' }).key, S.breach, sel.dest, sel.len, E.DEST_IDS.map(function (d) { return S.mast[d]; }).join(), sel.lead, E.GEAR_IDS.map(function (g) { return sel[g] ? 1 : 0; }).join(''), sel.raw,
       stView, S.ws.lv.scoop, S.ws.lv.lens, S.ws.lv.core, S.ws.parts.length, S.ws.offer ? S.ws.offer.line : '', E.wsOpen(S), E.wsLineOpen(S, 'lens'), E.wsLineOpen(S, 'core'), S.oc.sys, S.oc.push, JSON.stringify(sel.resc), S.relics.length, exportText.length, resetArm > Date.now(),
       E.destUnlocked(S, 'ring'), E.destUnlocked(S, 'skirt'),
       S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '', evOpen, S.xp.active.map(function (a) { return a.id; }).join(), Object.keys(S.xp.done).length, JSON.stringify(S.xp.lv), S.sig.cur ? S.sig.cur.n : '', !!S.flags.xpIntro,
@@ -1842,6 +1884,7 @@
     if (!S.ev.pending) evOpen = false;
     $('evbar').innerHTML = S.ev.pending ? '<button class="evbtn" data-act="evopen"><span aria-hidden="true">\ud83d\udce1</span><b>' + esc(E.EVENTS[S.ev.pending.id].title) + '</b><small data-bind="evleft"></small><i>Tap to look</i></button>' : '';
     var sf = $('signalfx'), sy0 = sf ? sf.scrollTop : 0;
+    renderDive();
     $('modal-root').innerHTML = modalHtml() || signalHtml();
     if ((sf = $('signalfx'))) sf.scrollTop = sy0;
     drawnN = -1;
@@ -1976,12 +2019,14 @@
       case 'evpick': r = E.chooseEvent(S, id); evOpen = false; break;
       case 'logsec': logSec = id; break;
       case 'dvlead': sel.diver = id; break;
-      case 'dvstart': r = E.diveStart(S, sel.diver); if (r.ok) r.msg = ''; break;
+      case 'dvstart': r = E.diveStart(S, sel.diver); if (r.ok) { r.msg = ''; openDive(); } break;
+      case 'dvopen': openDive(); break;
+      case 'dvclose': closeDive(); break;
       case 'dvgo': r = E.diveEnter(S, +id); break;
-      case 'dvpick': r = E.diveChoose(S, id); if (r.ok && S.dive.cur) r.msg = ''; break;
-      case 'dvspecial': r = E.diveSpecial(S); if (r.ok && S.dive.cur) r.msg = ''; break;
+      case 'dvpick': r = E.diveChoose(S, id); diveDone(r); break;
+      case 'dvspecial': r = E.diveSpecial(S); diveDone(r); break;
       case 'dvdeep': r = E.diveDeeper(S); break;
-      case 'dvbank': r = E.diveBank(S); break;
+      case 'dvbank': r = E.diveBank(S); diveDone(r); break;
       case 'ok': if (awayReport) awayReport = null; else S.queue.shift(); break;
       case 'sycreate': syLock(sy.setup($('syurl') && $('syurl').value), 'setup'); return;
       case 'sylink': syLock(sy.link($('sylink') && $('sylink').value), 'link'); return;
@@ -2255,8 +2300,8 @@
       if (rep.elapsed >= 30) awayReport = rep;
     } else { E.advance(S, el); S.wall = now; }
     var pend = S.ev.pending ? S.ev.pending.id + S.ev.pending.at : '';
-    if (pend && pend !== lastPend) toast('Something is drifting in. Tap the banner.');
-    lastPend = pend;
+    if (pend && pend !== lastPend && !dvOpen) toast('Something is drifting in. Tap the banner.');
+    if (!dvOpen) lastPend = pend;      // the dive page covers the banner, so say it on the way out
     var ld = S.diary[S.diary.length - 1];     // quiet toast for a diary note that arrived on its own (a finished problem); never a popup
     if (ld !== lastDiary) { if (ld && ld.n && !awayReport) toast(ld.who === 'faculty' ? ld.text.split('. ')[0] + '.' : ld.text.length > 90 ? ld.text.slice(0, 88) + '\u2026' : ld.text); lastDiary = ld; }
     if (wasAuto && !S.auto.on && S.auto.why) toast('Repeat trip stopped.');
@@ -2336,6 +2381,9 @@
   });
   window.addEventListener('online', function () { if (sy && sy.cfg()) sy.sync('online'); });
     window.addEventListener('pagehide', function () { save(true); });
+    try { if (history.state && history.state.dv) history.replaceState(null, ''); } catch (e) {}
+    window.addEventListener('popstate', function () { if (dvPop) { dvPop = false; return; } if (dvOpen) { dvOpen = false; dvEnd = ''; render(); } });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && dvOpen && !$('modal-root').firstChild) { closeDive(); render(); } });
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('sw.js').then(function (reg) {
