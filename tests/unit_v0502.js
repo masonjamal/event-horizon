@@ -1,9 +1,9 @@
 // v0.5.0.2: a v0.5.0.1 save loads safely, saved run lengths survive, the dive summary names floors and hull.
-// The old save in fixtures/ was written by the v0.5.0.1 engine, in the middle of a dive, with a long run saved on the rail.
+// The old save here was written by the v0.5.0.1 engine, in the middle of a dive, with a long run saved on the rail.
 const fs = require('fs'), path = require('path');
 const E = require('../engine.js');
 let bad = 0; const ck = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + (x === undefined ? '' : JSON.stringify(x)))); if (!c) bad++; };
-const raw = fs.readFileSync(path.join(__dirname, 'fixtures', 'dive-v0.5.0.1.json'), 'utf8');
+const raw = fs.readFileSync(path.join(__dirname, 'dive-save-v0.5.0.1.json'), 'utf8');
 const was = JSON.parse(raw), s = E.deserialize(raw);
 ck('old save loads', !!s);
 ck('saved run length kept', s.auto.plans[0].len === 2, s.auto.plans[0]);
